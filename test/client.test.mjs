@@ -211,10 +211,19 @@ test('rules view renders the list, switches, status text, counts and file previe
   assert.equal(switches[1].props['aria-checked'], false);
   assert.match(switches[0].props['aria-label'], /中文优先/);
   assert.equal(byClass(tree, 'dsh-rc-item').length, 2);
-  const tabs = findAll(tree, (node) => node.type === 'button' && node.props.role === 'tab');
+  const isTab = (node) => node.type === 'button' && node.props.role === 'tab';
+  const tabs = findAll(tree, (node) => isTab(node) && node.props['aria-controls'] === 'dsh-rc-tabpanel');
   assert.equal(tabs.length, 2);
   assert.equal(tabs[0].props['aria-selected'], true);
   assert.equal(tabs[1].props['aria-selected'], false);
+  assert.deepEqual(tabs.map((tab) => textOf(tab).trim()), ['规则', '命令'], 'top-level menu tabs show only their label, never a count');
+  assert.equal(findAll(tabs, (node) => node.props.className === 'dsh-rc-count').length, 0, 'no count badge inside the Rules/Commands menu tabs');
+  const scopeTabs = findAll(tree, (node) => isTab(node) && node.props['aria-controls'] === 'dsh-rc-scope-panel');
+  assert.equal(scopeTabs.length, 1, 'with no directories there is exactly one scope tab: Global');
+  assert.equal(scopeTabs[0].props['aria-selected'], true);
+  assert.match(textOf(scopeTabs[0]), /全局/);
+  assert.match(textOf(scopeTabs[0]), /1\/2/, 'the count badge belongs to the scope sub-tab');
+  assert.equal(byClass(scopeTabs[0], 'dsh-rc-count').length, 1);
   assert.match(text, /查看 AGENTS\.md 原文/);
   assert.match(text, /新建规则/);
   assert.match(text, /自动备份目录/);
@@ -239,8 +248,12 @@ test('commands view renders registered, disabled and failed states, template pre
   assert.equal(byClass(tree, 'dsh-rc-inline-error').length, 1);
   assert.equal(findAll(tree, (node) => node.type === 'details').length, 1);
   assert.ok(text.includes('1/3'), 'commands count should show registered/total');
-  const tabs = findAll(tree, (node) => node.type === 'button' && node.props.role === 'tab');
+  const tabs = findAll(tree, (node) => node.type === 'button' && node.props.role === 'tab' && node.props['aria-controls'] === 'dsh-rc-tabpanel');
   assert.equal(tabs[1].props['aria-selected'], true);
+  assert.deepEqual(tabs.map((tab) => textOf(tab).trim()), ['规则', '命令'], 'top-level menu tabs never show a count badge');
+  assert.equal(findAll(tabs, (node) => node.props.className === 'dsh-rc-count').length, 0);
+  const scopeTabs = findAll(tree, (node) => node.type === 'button' && node.props.role === 'tab' && node.props['aria-controls'] === 'dsh-rc-scope-panel');
+  assert.match(textOf(scopeTabs[0]), /1\/3/, 'the registered/total count remains on the Global scope sub-tab');
 });
 
 test('empty states explain the next action and point at the add buttons', () => {
@@ -441,4 +454,309 @@ test('command cards hide a derived description and name the command and conseque
   assert.match(textOf(note[0]), /即将删除命令 \/summary/);
   assert.match(textOf(note[0]), /无法撤销/);
   assert.equal(findAll(confirming.tree, (node) => node.type === 'button' && node.props['aria-label'] === '确认删除命令：summary').length, 1);
+});
+
+/* ─────────────────────────── automatic DSH workspaces ─────────────────────────── */
+
+const ZETA_PATH = 'D:\\work\\zeta';
+const ALPHA_PATH = 'D:\\work\\alpha';
+const DEFAULT_WS_PATH = 'D:\\work\\default-workspace';
+
+const zetaState = {
+  id: 'w-zeta',
+  name: 'Zeta 项目',
+  path: ZETA_PATH,
+  exists: true,
+  rules: [
+    { id: 'zr1', title: 'Zeta 规则', body: 'Zeta 使用 tabs。', enabled: true, createdAt: '', updatedAt: '' },
+    { id: 'zr2', title: 'Zeta 关闭规则', body: '这条在 Zeta 中关闭。', enabled: false, createdAt: '', updatedAt: '' },
+  ],
+  commands: [
+    { id: 'zc1', name: 'review', description: 'Zeta 审查', template: '审查 Zeta 的改动：$ARGUMENTS', enabled: true, registered: true, registrationError: '' },
+    { id: 'zc2', name: 'broken', description: 'Zeta 注册失败的命令', template: 'boom', enabled: true, registered: false, registrationError: 'scoped register refused' },
+    { id: 'zc3', name: 'draft', description: 'Zeta 停用的命令', template: '草稿模板', enabled: false, registered: false, registrationError: '' },
+  ],
+  files: {
+    dshHome: 'C:/Users/example/.dsh',
+    agentsFile: `${ZETA_PATH}\\AGENTS.md`,
+    rulesFile: 'C:/Users/example/.dsh/rules-commands/workspaces/key-zeta/rules.json',
+    commandsFile: 'C:/Users/example/.dsh/rules-commands/workspaces/key-zeta/commands.json',
+    backupDir: 'C:/Users/example/.dsh/rules-commands/workspaces/key-zeta/backups',
+  },
+  agentsMd: {
+    exists: true, managed: true, markerError: '', size: 1024,
+    content: '# Zeta 手写说明\n\n<!-- dsh-rules-commands:begin -->\n### Zeta 规则\n\nZeta 使用 tabs。\n<!-- dsh-rules-commands:end -->\n',
+    contentTruncated: false, unmanagedText: '# Zeta 手写说明\n\n', unmanagedTruncated: false,
+  },
+  runtime: {
+    registered: ['review'],
+    failures: { broken: 'scoped register refused' },
+    otherCommands: [{ name: 'compact', description: 'Should stay hidden in a workspace scope', hint: '' }],
+    loadProblem: '',
+    activeAgents: 2,
+  },
+};
+
+const alphaState = {
+  ...zetaState,
+  id: 'w-alpha',
+  name: 'alpha',
+  path: ALPHA_PATH,
+  exists: false,
+  rules: [{ id: 'ar1', title: 'Alpha 规则', body: 'Alpha 正文', enabled: true, createdAt: '', updatedAt: '' }],
+  commands: [{ id: 'ac1', name: 'alpha-only', description: 'Alpha 命令', template: 'Alpha 模板 $ARGUMENTS', enabled: true, registered: true, registrationError: '' }],
+  files: {
+    ...zetaState.files,
+    agentsFile: `${ALPHA_PATH}\\AGENTS.md`,
+    backupDir: 'C:/Users/example/.dsh/rules-commands/workspaces/key-alpha/backups',
+  },
+  agentsMd: { ...zetaState.agentsMd, exists: false, size: 0, content: '', unmanagedText: '', managed: false },
+  runtime: { registered: ['alpha-only'], failures: {}, otherCommands: [], loadProblem: '', activeAgents: 0 },
+};
+
+const defaultWsState = {
+  ...zetaState,
+  id: 'w-default',
+  name: '默认工作区',
+  path: DEFAULT_WS_PATH,
+  exists: true,
+  rules: [],
+  commands: [],
+  files: { ...zetaState.files, agentsFile: `${DEFAULT_WS_PATH}\\AGENTS.md`, backupDir: 'C:/Users/example/.dsh/rules-commands/workspaces/key-default/backups' },
+  agentsMd: { ...zetaState.agentsMd, exists: false, size: 0, content: '', unmanagedText: '', managed: false },
+  runtime: { registered: [], failures: {}, otherCommands: [], loadProblem: '', activeAgents: 0 },
+};
+
+const stateWithWorkspaces = { ...fakeState, workspaces: [zetaState, alphaState, defaultWsState] };
+
+function scopeTabButtons(tree) {
+  return findAll(tree, (node) => node.type === 'button' && node.props.role === 'tab' && node.props['aria-controls'] === 'dsh-rc-scope-panel');
+}
+
+function menuTabButtons(tree) {
+  return findAll(tree, (node) => node.type === 'button' && node.props.role === 'tab' && node.props['aria-controls'] === 'dsh-rc-tabpanel');
+}
+
+function allButtonTexts(tree) {
+  return findAll(tree, (node) => node.type === 'button').map((node) => textOf(node).trim());
+}
+
+function assertNoManualDirectoryControls(tree) {
+  const texts = allButtonTexts(tree);
+  for (const text of texts) {
+    assert.doesNotMatch(text, /添加目录|移除目录|确认移除|添加独立目录|Add directory|Remove directory/i);
+  }
+  assert.equal(byId(tree, 'dsh-rc-dir-path').length, 0, 'no manual path input is rendered');
+  assert.equal(byClass(tree, 'dsh-rc-dir-form').length, 0, 'no add-directory form is rendered');
+  assert.equal(byClass(tree, 'dsh-rc-scope-add').length, 0, 'no add-directory button exists');
+  assert.equal(findAll(tree, (node) => node.props['aria-label'] && /移除独立目录|添加独立目录|Remove independent directory|Add an independent directory/.test(node.props['aria-label'])).length, 0);
+}
+
+test('scope tabs mirror DSH workspaces automatically in exact returned order, with Global first and no manual add/remove controls', () => {
+  const { tree } = renderPage({ extra: { 1: stateWithWorkspaces, 2: false } });
+  const scopeTabs = scopeTabButtons(tree);
+  assert.equal(scopeTabs.length, 4, 'Global + three automatically discovered workspaces');
+  assert.deepEqual(scopeTabs.map((tab) => tab.props['aria-selected']), [true, false, false, false]);
+  assert.match(textOf(scopeTabs[0]), /全局/);
+  assert.match(textOf(scopeTabs[0]), /1\/2/, 'global rules count is enabled/total');
+  assert.equal(textOf(scopeTabs[1]).includes('Zeta 项目'), true, 'workspace display names come from the state');
+  assert.match(textOf(scopeTabs[1]), /1\/2/, 'Zeta rules count is its own enabled/total');
+  assert.equal(textOf(scopeTabs[2]).includes('alpha'), true);
+  assert.match(textOf(scopeTabs[2]), /1\/1/);
+  assert.equal(textOf(scopeTabs[3]).includes('默认工作区'), true);
+  assert.equal(textOf(scopeTabs[3]).trim(), '默认工作区', 'empty workspace has no count pill');
+  assert.equal(scopeTabs[1].props.title, ZETA_PATH, 'workspace tabs expose the full path as a tooltip');
+  assert.equal(scopeTabs[2].props.title, ALPHA_PATH);
+  assert.equal(scopeTabs[3].props.title, DEFAULT_WS_PATH);
+  assert.equal(scopeTabs[0].props.title, '全局');
+  assert.equal(menuTabButtons(tree).length, 2, 'the menu tabs Rules/Commands remain a separate tablist layer');
+  assert.deepEqual(menuTabButtons(tree).map((tab) => textOf(tab).trim()), ['规则', '命令']);
+  assert.equal(findAll(menuTabButtons(tree), (node) => node.props.className === 'dsh-rc-count').length, 0, 'top menu tabs have no count pills');
+  let text = textOf(tree);
+  assert.match(text, /中文优先/, 'default view shows global rules');
+  assert.ok(!text.includes('Zeta 规则') && !text.includes('Alpha 规则'), 'workspace rules are not mixed into the Global tab');
+  assert.ok(!text.includes('当前工作区：'), 'no workspace meta strip on the Global tab');
+  assertNoManualDirectoryControls(tree);
+  assert.ok(!source.includes('/directories/add') && !source.includes('/directories/remove'), 'client never calls manual directory routes');
+  assert.ok(source.includes('Array.isArray(data.workspaces)'), 'workspaces come straight from the API state');
+
+  // The order is not sorted/alphabetized by the client: reordering the state reorders the tabs verbatim.
+  const reordered = { ...stateWithWorkspaces, workspaces: [defaultWsState, zetaState, alphaState] };
+  const reorderedTree = renderPage({ extra: { 1: reordered, 2: false } }).tree;
+  const reorderedTabs = scopeTabButtons(reorderedTree);
+  assert.deepEqual(reorderedTabs.map((tab) => textOf(tab).trim().split(/\s+/u)[0] === '全局' ? '全局' : tab.props.title), [ '全局', DEFAULT_WS_PATH, ZETA_PATH, ALPHA_PATH ]);
+  assert.deepEqual(scopeTabButtons(tree).map((tab) => tab.props.title), ['全局', ZETA_PATH, ALPHA_PATH, DEFAULT_WS_PATH], 'original order stays as returned by Host');
+
+  // With the Commands menu active the same scope tabs show command counts for each scope.
+  const commands = renderPage({ extra: { 1: stateWithWorkspaces, 2: false, 4: 'commands' } });
+  const commandScopeTabs = scopeTabButtons(commands.tree);
+  assert.match(textOf(commandScopeTabs[0]), /1\/3/, 'global commands count uses enabled-and-registered/total');
+  assert.match(textOf(commandScopeTabs[1]), /1\/3/, 'Zeta has one effective command of three');
+  assert.match(textOf(commandScopeTabs[2]), /1\/1/);
+  assert.equal(textOf(commandScopeTabs[3]).trim(), '默认工作区');
+  assert.deepEqual(menuTabButtons(commands.tree).map((tab) => tab.props['aria-selected']), [false, true]);
+  assertNoManualDirectoryControls(commands.tree);
+});
+
+test('selecting a workspace tab shows only that workspace rules, read-only path meta, statuses, backups and scoped counts', () => {
+  const { tree } = renderPage({ overrides: { 11: 'w-zeta' }, extra: { 1: stateWithWorkspaces, 2: false } });
+  const text = textOf(tree);
+  assert.match(text, /Zeta 规则/);
+  assert.match(text, /Zeta 使用 tabs。/);
+  assert.match(text, /Zeta 关闭规则/);
+  assert.match(text, /已启用 · 已写入该工作区的 AGENTS\.md/);
+  assert.match(text, /已禁用 · 仅保留在规则库/);
+  assert.ok(!text.includes('中文优先') && !text.includes('旧规则'), 'global rules are not shown under a workspace tab');
+  assert.ok(!text.includes('Alpha 规则') && !text.includes('默认工作区还没有'), 'other workspaces are separate tabs');
+  assert.match(text, /工作区规则 · D:\\work\\zeta\\AGENTS\.md/);
+  assert.match(text, /当前工作区：/);
+  assert.ok(text.includes(ZETA_PATH), 'the active workspace full path is visible');
+  assert.ok(text.includes('查看 AGENTS.md 原文'), 'workspace rules expose their own AGENTS.md preview');
+  assert.ok(text.includes(`${ZETA_PATH}\\AGENTS.md`));
+  assert.ok(text.includes('C:/Users/example/.dsh/rules-commands/workspaces/key-zeta/backups'), 'backup location is the workspace data directory');
+  assert.ok(text.includes('保留最近 20 份'));
+  assert.equal(byClass(tree, 'dsh-rc-file-pre').length, 1);
+  assert.equal(byClass(tree, 'dsh-rc-item').length, 2);
+  const scopeTabs = scopeTabButtons(tree);
+  assert.deepEqual(scopeTabs.map((tab) => tab.props['aria-selected']), [false, true, false, false]);
+  const menuTabs = menuTabButtons(tree);
+  assert.equal(menuTabs[0].props['aria-selected'], true);
+  assert.equal(textOf(menuTabs[0]).trim(), '规则', 'the Rules menu label has no count attached');
+  assert.equal(findAll(menuTabs, (node) => node.props.className === 'dsh-rc-count').length, 0);
+  assert.match(textOf(scopeTabs[1]), /1\/2/, 'the count badge stays on the selected workspace scope sub-tab');
+  assert.match(text, /新建规则/);
+  assertNoManualDirectoryControls(tree);
+  assert.ok(!text.includes('移除目录'), 'no remove-directory action is shown for an automatically discovered workspace');
+  const meta = byClass(tree, 'dsh-rc-scope-meta');
+  assert.equal(meta.length, 1);
+  assert.equal(findAll(meta[0], (node) => node.type === 'button').length, 0, 'the workspace meta strip is read-only');
+});
+
+test('commands under a workspace tab show only that workspace commands with workspace statuses and editor labels', () => {
+  const { tree } = renderPage({ overrides: { 4: 'commands', 11: 'w-zeta' }, extra: { 1: stateWithWorkspaces, 2: false } });
+  const text = textOf(tree);
+  assert.match(text, /\/review/);
+  assert.match(text, /\/broken/);
+  assert.match(text, /\/draft/);
+  assert.ok(!text.includes('/hello') && !text.includes('/old') && !text.includes('/boom'), 'global custom commands are not shown in a workspace tab');
+  assert.match(text, /已启用 · 仅在工作区会话中生效/);
+  assert.match(text, /注册失败：scoped register refused/);
+  assert.match(text, /已禁用 · 未注册，内容保留/);
+  assert.match(text, /Zeta 审查/);
+  assert.match(text, /审查 Zeta 的改动：\$ARGUMENTS/);
+  assert.ok(text.includes('工作区命令 · Zeta 项目'));
+  assert.ok(!text.includes('其他已注册命令'), 'the read-only global command list is only shown for the Global scope');
+  assert.ok(!text.includes('Should stay hidden in a workspace scope'));
+  assert.equal(byClass(tree, 'dsh-rc-snippet').length, 3);
+  assert.equal(byClass(tree, 'dsh-rc-inline-error').length, 1);
+  const menuTabs = menuTabButtons(tree);
+  assert.equal(menuTabs[1].props['aria-selected'], true);
+  assert.equal(textOf(menuTabs[1]).trim(), '命令', 'the Commands menu label has no count attached');
+  assert.equal(findAll(menuTabs, (node) => node.props.className === 'dsh-rc-count').length, 0);
+  assert.deepEqual(scopeTabButtons(tree).map((tab) => tab.props['aria-selected']), [false, true, false, false]);
+  assert.match(textOf(scopeTabButtons(tree)[1]), /1\/3/, 'the count badge stays on the selected workspace scope sub-tab');
+  const switches = findAll(tree, (node) => node.type === 'button' && node.props.role === 'switch');
+  assert.equal(switches.length, 3);
+  assert.ok(switches.some((node) => node.props['aria-label'] === '启用命令：review'));
+  assertNoManualDirectoryControls(tree);
+
+  const wsCommandEditor = { kind: 'command', scopeId: 'w-zeta', id: 'zc1', name: 'review', description: 'Zeta 审查', template: '审查 Zeta 的改动：$ARGUMENTS', enabled: true };
+  const editingCommand = renderPage({ overrides: { 4: 'commands', 11: 'w-zeta', 7: wsCommandEditor }, extra: { 1: stateWithWorkspaces, 2: false } });
+  assert.match(textOf(editingCommand.tree), /编辑命令/);
+  const cmdSwitch = findAll(editingCommand.tree, (node) => node.type === 'button' && node.props.role === 'switch')[0];
+  assert.equal(cmdSwitch.props['aria-label'], '启用（保存后仅在该工作区的会话中注册）');
+  assert.equal(findAll(editingCommand.tree, (node) => node.props.id === 'dsh-rc-cmd-name').length, 1);
+  assert.equal(byClass(editingCommand.tree, 'dsh-rc-list').length, 0);
+  assertNoManualDirectoryControls(editingCommand.tree);
+
+  const wsRuleEditor = { kind: 'rule', scopeId: 'w-zeta', id: 'zr1', title: 'Zeta 规则', body: 'Zeta 使用 tabs。', enabled: true };
+  const editingRule = renderPage({ overrides: { 11: 'w-zeta', 7: wsRuleEditor }, extra: { 1: stateWithWorkspaces, 2: false } });
+  assert.match(textOf(editingRule.tree), /编辑规则/);
+  const ruleSwitch = findAll(editingRule.tree, (node) => node.type === 'button' && node.props.role === 'switch')[0];
+  assert.equal(ruleSwitch.props['aria-label'], '启用（保存后写入该工作区的 AGENTS.md，由 DSH 按项目指令加载）');
+  assertNoManualDirectoryControls(editingRule.tree);
+});
+
+test('empty workspace states, missing-directory warning, duplicate titles and stale scope fallback are handled automatically', () => {
+  const emptyState = {
+    ...stateWithWorkspaces,
+    workspaces: [{
+      ...zetaState,
+      rules: [],
+      commands: [],
+      runtime: { registered: [], failures: {}, otherCommands: [], loadProblem: '', activeAgents: 0 },
+      agentsMd: { ...zetaState.agentsMd, exists: false, size: 0, content: '', unmanagedText: '', managed: false },
+    }],
+  };
+  const rules = renderPage({ overrides: { 11: 'w-zeta' }, extra: { 1: emptyState, 2: false } });
+  let text = textOf(rules.tree);
+  assert.match(text, /这个工作区还没有规则/);
+  assert.match(text, /例如该项目的编码约定/);
+  assert.match(text, /新建第一条规则/);
+  assert.ok(text.includes('AGENTS.md 预览（首次保存规则后生成）'));
+  assert.equal(scopeTabButtons(rules.tree).length, 2, 'only Global + the one discovered workspace are rendered');
+  const commands = renderPage({ overrides: { 4: 'commands', 11: 'w-zeta' }, extra: { 1: emptyState, 2: false } });
+  text = textOf(commands.tree);
+  assert.match(text, /这个工作区还没有命令/);
+  assert.match(text, /例如 \/review/);
+  assert.match(text, /新建第一条命令/);
+
+  // Missing workspace directory: explicit warning plus unavailable tab style, no manual removal action; rest remains usable.
+  const missing = renderPage({ overrides: { 11: 'w-alpha' }, extra: { 1: stateWithWorkspaces, 2: false } });
+  text = textOf(missing.tree);
+  assert.match(text, /Alpha 规则/);
+  assert.ok(text.includes(`工作区目录不存在或不可访问：${ALPHA_PATH}。请恢复该目录后再修改规则；或在 DSH 侧栏的工作区列表中移除该工作区。`));
+  const warning = findAll(missing.tree, (node) => node.props.role === 'alert' && typeof node.props.className === 'string' && node.props.className.includes('dsh-rc-scope-warning'));
+  assert.equal(warning.length, 1);
+  assert.equal(findAll(warning[0], (node) => node.type === 'button').length, 0, 'the warning has no remove button');
+  assert.equal(scopeTabButtons(missing.tree)[2].props.className.includes('is-missing'), true);
+  assert.equal(scopeTabButtons(missing.tree)[1].props.className.includes('is-missing'), false);
+  assertNoManualDirectoryControls(missing.tree);
+
+  // Two workspaces with the same title use their full paths as tab labels to stay distinguishable.
+  const clone = { ...zetaState, id: 'w-clone', path: 'E:\\other\\zeta', files: { ...zetaState.files, agentsFile: 'E:\\other\\zeta\\AGENTS.md' } };
+  const duplicates = renderPage({ extra: { 1: { ...stateWithWorkspaces, workspaces: [zetaState, clone] }, 2: false } });
+  const dupTabs = scopeTabButtons(duplicates.tree);
+  assert.equal(dupTabs.length, 3);
+  assert.equal(textOf(dupTabs[1]).includes(ZETA_PATH), true);
+  assert.equal(textOf(dupTabs[2]).includes('E:\\other\\zeta'), true);
+  assert.deepEqual(dupTabs.map((tab) => tab.props['aria-selected']), [true, false, false]);
+
+  // A workspace id that no longer exists (for example removed in DSH since the last state read) falls back to Global.
+  const stale = renderPage({ overrides: { 11: 'removed-workspace-id' }, extra: { 1: stateWithWorkspaces, 2: false } });
+  text = textOf(stale.tree);
+  assert.match(text, /中文优先/);
+  assert.ok(!text.includes('Zeta 规则'));
+  assert.deepEqual(scopeTabButtons(stale.tree).map((tab) => tab.props['aria-selected']), [true, false, false, false]);
+  assertNoManualDirectoryControls(stale.tree);
+});
+
+test('automatic workspace UI keeps English copy, exposes no manual directory management and wires quiet periodic sync', () => {
+  const english = renderPage({ locale: 'en-US', overrides: { 11: 'w-zeta' }, extra: { 1: stateWithWorkspaces, 2: false } });
+  const enText = textOf(english.tree);
+  assert.match(enText, /Global/);
+  assert.match(enText, /Workspace rules/);
+  assert.match(enText, /Current workspace:/);
+  assert.match(enText, /written to this workspace/);
+  assert.match(enText, /discovered automatically from DSH/);
+  assert.match(enText, /same order as the sidebar/);
+  assert.ok(!enText.includes('独立目录'));
+  assert.ok(!enText.includes('添加独立目录'));
+  assert.ok(!enText.includes('移除目录'));
+  assertNoManualDirectoryControls(english.tree);
+  assert.equal(scopeTabButtons(english.tree).length, 4);
+  assert.deepEqual(scopeTabButtons(english.tree).map((tab) => tab.props.title), ['Global', ZETA_PATH, ALPHA_PATH, DEFAULT_WS_PATH]);
+  assert.deepEqual(menuTabButtons(english.tree).map((tab) => textOf(tab).trim()), ['Rules', 'Commands'], 'English top-level menu tabs have no count badges either');
+  assert.equal(findAll(menuTabButtons(english.tree), (node) => node.props.className === 'dsh-rc-count').length, 0);
+
+  const enCommands = renderPage({ locale: 'en-US', overrides: { 4: 'commands', 11: 'w-zeta' }, extra: { 1: stateWithWorkspaces, 2: false } });
+  const enCommandsText = textOf(enCommands.tree);
+  assert.match(enCommandsText, /Enabled · available only in this workspace/);
+  assert.match(enCommandsText, /Workspace commands · Zeta 项目/);
+  assert.ok(!enCommandsText.includes('Add directory') && !enCommandsText.includes('Remove directory'));
+  assertNoManualDirectoryControls(enCommands.tree);
+
+  assert.ok(source.includes('setInterval(sync, 3000)'), 'open panel quietly re-reads state so workspace changes/reordering appear automatically');
+  assert.ok(source.includes("win.addEventListener('focus', sync)"), 'returning focus to the window refreshes workspace tabs');
+  assert.ok(source.includes('stateVersionRef'), 'stale background responses are ignored');
 });

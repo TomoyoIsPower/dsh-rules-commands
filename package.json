@@ -1,7 +1,7 @@
 {
   "name": "dsh-rules-commands",
-  "version": "0.1.0",
-  "description": "Standalone DeepSeek Harness panel for managing global AGENTS.md rules and custom /commands.",
+  "version": "0.2.0",
+  "description": "Standalone DeepSeek Harness panel for managing global and per-workspace AGENTS.md rules and custom /commands, with workspace tabs discovered automatically from DSH.",
   "type": "module",
   "main": "./index.js",
   "exports": {
@@ -25,7 +25,7 @@
     "dsh": "^0.3.0-rc.3"
   },
   "scripts": {
-    "test": "node test/core.test.mjs && node test/host.test.mjs && node test/client.test.mjs"
+    "test": "node test/core.test.mjs && node test/host.test.mjs && node test/host-scope.test.mjs && node test/client.test.mjs"
   },
   "dsh": {
     "bundle": {
@@ -47,7 +47,9 @@
     "dsh",
     "rules",
     "commands",
-    "AGENTS.md"
+    "AGENTS.md",
+    "workspace",
+    "workspace-registry"
   ],
   "repository": {
     "type": "git",

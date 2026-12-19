@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import * as core from '../lib/core.js';
 
 function fresh(t) {
@@ -323,4 +323,154 @@ test('first save writes no backup file (nothing existed) but later saves do', (t
   const b = core.saveRule(store, { title: 'B', body: 'c' });
   assert.ok(b.backup);
   assert.equal(readdirSync(store.backupDir).length, 1);
+});
+
+/* ─────────────────────────── DSH workspace scopes ─────────────────────────── */
+
+function freshDir(t, name) {
+  const root = mkdtempSync(join(tmpdir(), `dsh-rules-${name}-`));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+test('workspace stores: key derives from the canonical path, ignores title and registry id, and lives under workspaces/', (t) => {
+  const { store } = fresh(t);
+  const alpha = freshDir(t, 'alpha');
+  const beta = freshDir(t, 'beta');
+  assert.equal('directoriesFile' in store, false, 'the plugin no longer owns a saved directory list');
+  assert.equal(store.workspacesDir, join(store.dataDir, 'workspaces'));
+  const keyAlpha = core.workspaceStorageKey(alpha);
+  assert.match(keyAlpha, /^[a-f0-9]{24}$/);
+  assert.equal(core.workspaceStorageKey(resolve(alpha)), keyAlpha);
+  assert.notEqual(core.workspaceStorageKey(beta), keyAlpha);
+  if (process.platform === 'win32') {
+    assert.equal(core.workspaceStorageKey(alpha.toUpperCase()), keyAlpha, 'storage key is case-insensitive on Windows paths');
+  }
+  assert.equal(core.directoryLabel(join(alpha, 'packages', 'My Project')), 'My Project');
+  assert.equal(core.directoryLabel(alpha), alpha.slice(alpha.lastIndexOf('\\') + 1), 'falls back to the final path segment of the workspace path');
+  assert.equal(core.directoryExists(alpha), true);
+
+  const first = core.createWorkspaceStore(store, { id: 'workspace-1', path: alpha, title: '旧标题' });
+  const renamedAndOtherId = core.createWorkspaceStore(store, { id: 'workspace-99', path: alpha, title: '新标题' });
+  assert.equal(first.dataDir, join(store.workspacesDir, keyAlpha));
+  assert.equal(first.rulesFile, join(first.dataDir, 'rules.json'));
+  assert.equal(first.commandsFile, join(first.dataDir, 'commands.json'));
+  assert.equal(first.backupDir, join(first.dataDir, 'backups'));
+  assert.equal(first.agentsFile, join(resolve(alpha), 'AGENTS.md'));
+  assert.equal(first.workspacePath, resolve(alpha));
+  assert.equal(first.workspaceId, 'workspace-1');
+  assert.equal(renamedAndOtherId.dataDir, first.dataDir, 'retitling or re-registering the same directory keeps its data');
+  assert.equal(renamedAndOtherId.rulesFile, first.rulesFile);
+  assert.equal(core.workspaceStoreAvailable(first), true);
+  assert.equal(core.workspaceStoreAvailable(store), true, 'the global store has no workspacePath and is always available');
+
+  const second = core.createWorkspaceStore(store, { id: 'workspace-2', path: beta });
+  assert.notEqual(second.dataDir, first.dataDir);
+  assert.equal(second.workspaceId, 'workspace-2');
+  assert.throws(() => core.createWorkspaceStore(store, {}), /must have a path/);
+});
+
+test('workspace rules and commands are isolated from global and other workspaces and write only the workspace AGENTS.md', (t) => {
+  const { store } = fresh(t);
+  const alpha = freshDir(t, 'alpha');
+  const beta = freshDir(t, 'beta');
+  const manual = '# 项目手写规则\n\n保留我。\n';
+  writeFileSync(join(alpha, 'AGENTS.md'), manual, 'utf8');
+  const alphaStore = core.createWorkspaceStore(store, { id: 'w-alpha', path: alpha });
+  const betaStore = core.createWorkspaceStore(store, { id: 'w-beta', path: beta });
+  assert.equal(existsSync(alphaStore.rulesFile), false, 'creating a workspace store does not create data files');
+  assert.equal(existsSync(store.agentsFile), false);
+
+  const saved = core.saveRule(alphaStore, { title: 'Alpha 项目规则', body: 'Alpha 使用 tabs 缩进。' });
+  let alphaAgents = readFileSync(alphaStore.agentsFile, 'utf8');
+  assert.ok(alphaAgents.startsWith(manual), 'hand-written workspace content is preserved byte-for-byte');
+  assert.ok(alphaAgents.includes('### Alpha 项目规则\n\nAlpha 使用 tabs 缩进。'));
+  assert.ok(alphaAgents.includes(core.BEGIN_MARKER) && alphaAgents.includes(core.END_MARKER));
+  assert.equal(existsSync(store.agentsFile), false, 'saving a workspace rule never touches the global AGENTS.md');
+  assert.deepEqual(core.readRules(store), []);
+  assert.equal(existsSync(store.rulesFile), false);
+  assert.deepEqual(core.readRules(alphaStore).map((rule) => rule.title), ['Alpha 项目规则']);
+  assert.equal(existsSync(betaStore.rulesFile), false);
+  assert.equal(existsSync(betaStore.agentsFile), false);
+  assert.ok(saved.backup, 'writing an existing workspace AGENTS.md leaves a backup of the original');
+  assert.equal(readdirSync(alphaStore.backupDir).length, 1);
+  assert.ok(alphaStore.backupDir.startsWith(store.workspacesDir));
+  assert.equal(existsSync(store.backupDir), false, 'the global backup directory is not used for workspace rules');
+
+  core.saveRule(store, { title: '全局规则', body: '全局正文。' });
+  core.saveRule(betaStore, { title: 'Beta 项目规则', body: 'Beta 正文。' });
+  const globalAgents = readFileSync(store.agentsFile, 'utf8');
+  assert.ok(globalAgents.includes('全局正文。'));
+  assert.ok(!globalAgents.includes('Alpha 项目规则') && !globalAgents.includes('Beta 项目规则'));
+  alphaAgents = readFileSync(alphaStore.agentsFile, 'utf8');
+  assert.ok(alphaAgents.includes('Alpha 项目规则') && alphaAgents.includes('保留我。'));
+  assert.ok(!alphaAgents.includes('全局正文。') && !alphaAgents.includes('Beta 正文。'));
+  const betaAgents = readFileSync(betaStore.agentsFile, 'utf8');
+  assert.ok(betaAgents.includes('Beta 项目规则') && !betaAgents.includes('Alpha 项目规则') && !betaAgents.includes('全局正文。'));
+
+  core.toggleRule(alphaStore, saved.rule.id, false);
+  alphaAgents = readFileSync(alphaStore.agentsFile, 'utf8');
+  assert.ok(!alphaAgents.includes('Alpha 项目规则') && alphaAgents.includes('保留我。'));
+  assert.equal(core.readRules(alphaStore)[0].enabled, false);
+  assert.ok(readFileSync(betaStore.agentsFile, 'utf8').includes('Beta 项目规则'));
+  assert.ok(readFileSync(store.agentsFile, 'utf8').includes('全局正文。'), 'toggling a workspace rule never affects global rules');
+  core.toggleRule(alphaStore, saved.rule.id, true);
+  assert.ok(readFileSync(alphaStore.agentsFile, 'utf8').includes('Alpha 使用 tabs 缩进。'));
+
+  core.saveCommand(alphaStore, { name: 'only-here', template: 'Alpha 命令：$ARGUMENTS' });
+  core.saveCommand(betaStore, { name: 'beta-only', template: 'Beta 命令' });
+  core.saveCommand(store, { name: 'global-cmd', template: '全局命令' });
+  assert.deepEqual(core.readCommands(alphaStore).map((command) => command.name), ['only-here']);
+  assert.deepEqual(core.readCommands(betaStore).map((command) => command.name), ['beta-only']);
+  assert.deepEqual(core.readCommands(store).map((command) => command.name), ['global-cmd']);
+  assert.equal(core.renderCommandTemplate(core.readCommands(alphaStore)[0].template, '参数', 'only-here').text, 'Alpha 命令：参数');
+  assert.ok(alphaStore.commandsFile.startsWith(store.workspacesDir));
+
+  // Data stays attached to the canonical path: same path with a new registry id/title still reads the saved rule.
+  const again = core.createWorkspaceStore(store, { id: 'new-id', path: alpha });
+  assert.deepEqual(core.readRules(again).map((rule) => rule.title), ['Alpha 项目规则']);
+  assert.deepEqual(core.readCommands(again).map((command) => command.name), ['only-here']);
+});
+
+test('workspace rule writes are refused when the workspace directory is missing or its AGENTS.md markers are malformed', (t) => {
+  const { store } = fresh(t);
+  const gone = freshDir(t, 'gone');
+  const goneStore = core.createWorkspaceStore(store, { id: 'w-gone', path: gone });
+  rmSync(gone, { recursive: true, force: true });
+  assert.equal(core.directoryExists(goneStore.workspacePath), false);
+  assert.equal(core.workspaceStoreAvailable(goneStore), false);
+  assert.throws(() => core.saveRule(goneStore, { title: '不能写', body: '目录不存在' }), /工作区目录不存在或不可用/);
+  assert.equal(existsSync(goneStore.rulesFile), false, 'failed save leaves no rule library behind');
+  assert.equal(existsSync(goneStore.agentsFile), false, 'the panel never recreates a vanished workspace directory');
+
+  const broken = freshDir(t, 'broken');
+  const original = `${core.BEGIN_MARKER}\n手工只写了一半，没有结束标记。\n`;
+  writeFileSync(join(broken, 'AGENTS.md'), original, 'utf8');
+  const brokenStore = core.createWorkspaceStore(store, { id: 'w-broken', path: broken });
+  assert.throws(() => core.saveRule(brokenStore, { title: '新规则', body: '不应覆盖可疑文件' }), /托管标记/);
+  assert.equal(readFileSync(brokenStore.agentsFile, 'utf8'), original, 'malformed AGENTS.md is never overwritten');
+  assert.equal(existsSync(brokenStore.rulesFile), false);
+});
+
+test('matchWorkspaceScope matches a workspace and its subdirectories, respects path-segment boundaries and prefers the most specific path', () => {
+  const root = resolve(tmpdir(), 'dsh-workspace-match');
+  const work = { id: 'work', path: join(root, 'work') };
+  const workspace = { id: 'workspace', path: join(root, 'workspace') };
+  const workspaces = [work, workspace];
+  assert.equal(core.matchWorkspaceScope(workspaces, work.path), work);
+  assert.equal(core.matchWorkspaceScope(workspaces, join(work.path, 'src', 'deep')), work);
+  assert.equal(core.matchWorkspaceScope(workspaces, workspace.path), workspace);
+  assert.equal(core.matchWorkspaceScope(workspaces, join(root, 'work-other')), null, 'a sibling sharing a name prefix is not inside');
+  assert.equal(core.matchWorkspaceScope(workspaces, root), null, 'a parent of a registered workspace is outside');
+  assert.equal(core.matchWorkspaceScope(workspaces, ''), null);
+  assert.equal(core.matchWorkspaceScope([], work.path), null);
+  assert.equal(core.isWithinDirectory(join(work.path, '..', 'elsewhere'), work.path), false);
+  if (process.platform === 'win32') {
+    assert.equal(core.matchWorkspaceScope(workspaces, work.path.toUpperCase()), work, 'Windows paths compare case-insensitively');
+  }
+  // If DSH happens to contain overlapping workspaces, the most specific path owns the session.
+  const parent = { id: 'parent', path: work.path };
+  const child = { id: 'child', path: join(work.path, 'packages', 'app') };
+  assert.equal(core.matchWorkspaceScope([child, parent], join(child.path, 'src')).id, 'child');
+  assert.equal(core.matchWorkspaceScope([parent, child], join(child.path, 'src')).id, 'child');
 });

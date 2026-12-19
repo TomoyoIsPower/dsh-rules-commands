@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Rules & Commands",
-    "description": "Standalone plugin: a Rules & Commands page in the global sidebar panel for managing global AGENTS.md rules and custom /commands. Rules support create, edit, enable/disable and delete, are written to a managed block in ~/.dsh/AGENTS.md with automatic backups, and preserve everything outside the block. Commands support templates, $ARGUMENTS and $1…$9 arguments, global registration and conflict protection. Global rules and commands only."
+    "description": "Standalone plugin: a Rules & Commands page in the global sidebar panel that manages AGENTS.md rules and custom /commands with tabs for Global and each DSH local workspace. Workspaces and their order come automatically from DSH, so no directories are added by hand. Global rules are written to ~/.dsh/AGENTS.md and global commands work everywhere; workspace rules are written to that workspace’s AGENTS.md and its commands work only in sessions inside it. Supports create, edit, enable/disable, delete, managed blocks, automatic backups before writes, argument templates and conflict checks."
   }
 }
