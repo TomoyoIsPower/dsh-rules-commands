@@ -1,0 +1,61 @@
+{
+  "name": "dsh-rules-commands",
+  "version": "0.1.0",
+  "description": "Standalone DeepSeek Harness panel for managing global AGENTS.md rules and custom /commands.",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "lib",
+    "locale",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "cordis.patch.yml"
+  ],
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.3.0-rc.3"
+  },
+  "scripts": {
+    "test": "node test/core.test.mjs && node test/host.test.mjs && node test/client.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "dsh",
+    "rules",
+    "commands",
+    "AGENTS.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TomoyoIsPower/dsh-rules-commands.git"
+  },
+  "homepage": "https://github.com/TomoyoIsPower/dsh-rules-commands#readme",
+  "bugs": {
+    "url": "https://github.com/TomoyoIsPower/dsh-rules-commands/issues"
+  },
+  "license": "MIT"
+}

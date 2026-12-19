@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Rules & Commands",
+    "description": "Standalone plugin: a Rules & Commands page in the global sidebar panel for managing global AGENTS.md rules and custom /commands. Rules support create, edit, enable/disable and delete, are written to a managed block in ~/.dsh/AGENTS.md with automatic backups, and preserve everything outside the block. Commands support templates, $ARGUMENTS and $1…$9 arguments, global registration and conflict protection. Global rules and commands only."
+  }
+}
