@@ -59,7 +59,7 @@ function setup(t) {
     }
   };
   t.after(() => { dispose(); rmSync(home, { recursive: true, force: true }); });
-  apply(ctx, { dshHome: home });
+  apply(ctx, { dshHome: home, userHome: join(home, 'user-home') });
   const route = routes[0];
   const call = async (method, path, payload, headers = {}) => {
     const text = payload === undefined ? '' : (typeof payload === 'string' ? payload : JSON.stringify(payload));
@@ -108,7 +108,7 @@ test('apply registers only enabled stored commands and removes them on teardown'
     effect(callback) { const d = callback(); if (typeof d === 'function') disposers.push(d); return d; },
     logger: { warn() {} },
   };
-  apply(ctx, { dshHome: home });
+  apply(ctx, { dshHome: home, userHome: join(home, 'user-home') });
   assert.deepEqual([...commands.map.keys()], ['hello']);
   const definition = commands.map.get('hello');
   assert.equal(definition.name, 'hello');
@@ -385,7 +385,7 @@ test('a malformed command store is reported via runtime.loadProblem without brea
     effect(callback) { return callback(); },
     logger: { warn() {} },
   };
-  apply(ctx, { dshHome: home });
+  apply(ctx, { dshHome: home, userHome: join(home, 'user-home') });
   const req = Readable.from([]);
   req.method = 'GET';
   req.url = `${API_PREFIX}/state`;

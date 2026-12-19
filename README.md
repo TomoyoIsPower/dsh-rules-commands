@@ -1,10 +1,10 @@
 # 规则与命令
 
-`dsh-rules-commands` 是一个独立的 DeepSeek Harness 插件：在左侧全局面板中提供「规则与命令」页面，用来管理 **全局** 以及 **本地各个 DSH 工作区** 的 **规则（Rules）** 和 **自定义 /命令（Commands）**。
+`dsh-rules-commands` 是一个独立的 DeepSeek Harness 插件：在左侧全局面板中提供「规则与命令」页面，用来管理 **全局** 以及 **本地各个 DSH 工作区** 的 **规则（Rules）** 和 **自定义 /命令（Commands）**。它还会自动扫描其他 AI 编码工具或用户手写的规则与命令文件，把新发现的来源一次性导入对应作用域。
 
 它只依赖 DeepSeek Harness 本体提供的官方能力（`commands`、`webServer`、`agents`、`workingDirectory` 以及可选的 `workspaceRegistry`、客户端 `slots`），**不依赖任何其他第三方插件**，可以单独安装和使用。
 
-> 版本 0.2.0 · 面向 DeepSeek Harness `0.3.0-rc.3`（`engines.dsh: ^0.3.0-rc.3`）的 Desktop / Web GUI · 界面语言：简体中文 / English。
+> 版本 0.3.0 · 面向 DeepSeek Harness `0.3.0-rc.3`（`engines.dsh: ^0.3.0-rc.3`）的 Desktop / Web GUI · 界面语言：简体中文 / English。
 
 ## 界面与入口
 
@@ -14,7 +14,8 @@
 - 工作区标签文字取自 DSH 工作区记录：优先使用其显示标题（`title`），没有标题时使用目录名；若两个工作区的显示名称相同，标签自动改为显示各自完整路径以免混淆，鼠标悬停也能看到完整路径。第一个标签「全局」即全局作用域（相当于把所有会话/工作区都包含在内的“全部”），其余标签与 DSH 侧栏中的工作区一一对应。
 - **只有作用域子标签（「全局」及各工作区）显示计数徽标**，格式为「启用（命令为有效注册）数 / 总数」，并跟随当前选中的规则/命令菜单；顶层的「规则」「命令」菜单标签只显示图标与文字，后面不显示计数。全局与每个工作区的规则、命令完全分开展示；切到某个工作区标签时只看到该工作区的数据。
 - 选中工作区后，标签栏下方以只读方式显示 **「当前工作区：」完整路径**，没有手动管理按钮。若该工作区目录不存在或不可访问，会以虚线警示标签和错误提示标出，提示恢复目录或在 DSH 侧栏移除工作区。
-- **自动同步**：面板打开时会立即读取一次状态；保持打开期间，每约 3 秒静默同步一次（页面可见时），窗口重新获得焦点或页面恢复可见时也会同步，另有右上角「刷新」按钮可手动刷新。因此在 DSH 侧栏新增、移除、重命名或拖动调整工作区顺序后，这里的标签、名称、顺序以及命令可用范围都会自动跟上；正在输入或保存时不会用旧响应覆盖刚保存的数据。
+- **自动同步与自动扫描**：面板打开时会立即读取一次状态并扫描一次外部来源；点击右上角「刷新」也会重新扫描。保持打开期间，每约 3 秒静默同步一次（页面可见时），窗口重新获得焦点或页面恢复可见时也会读取状态，但这些静默同步只读取已保存的状态，**不会扫描磁盘或改写文件**。因此在 DSH 侧栏新增、移除、重命名或拖动调整工作区顺序后，这里的标签、名称、顺序以及命令可用范围都会自动跟上；正在输入或保存时不会用旧响应覆盖刚保存的数据。其他工具后来新增的手写规则/命令文件，需要点「刷新」、展开「外部来源」后点「立即扫描外部来源」或重启插件才会被发现。
+- **外部来源面板**：规则与命令列表各自底部有一个可折叠的「外部规则来源 / 外部命令来源」区域，按当前作用域列出发现的文件、对应条目与状态（原生已加载、已导入并启用、已禁用、待人工确认、已忽略）、上次扫描摘要与扫描问题，以及「立即扫描外部来源」按钮。导入到本插件的规则/命令卡片会在标题下方显示「导入自 工具 · 路径」；被暂存为禁用的条目会直接说明需要确认的原因。
 - 页面通过 DSH 官方的 `sidebar.panellist`（全局面板入口）与 `main`（中栏页面）槽位注册，使用宿主主题令牌（`--dsw-alias-*`）跟随明暗主题；不修改其他插件，也不复用其他插件的私有类名或 DOM。
 - 页面的标签、按钮、提示与标题跟随 DSH 的界面语言（简体中文 / English）；服务端返回的校验与操作错误目前为中文。
 - 编辑时列表会让位给表单并自动聚焦第一个字段；有未保存修改时，点取消、按 Esc 或切换菜单/作用域标签会先显示行内「放弃更改 / 继续编辑」确认。删除规则/命令前会在卡片内写明对象与后果。
@@ -36,13 +37,14 @@
   - 在 DSH 中移除一个工作区后，它的标签从本面板消失、相关命令在同步时注销；但 **插件不会删除该目录、不会删改其 `AGENTS.md`，也不会删除已保存的规则/命令/备份**。目录里的项目规则文本仍按 DSH 自身规则生效，重新把同一路径加回 DSH 工作区后会重新接管原有规则与命令；
   - 0.2.0 正式版不包含手工目录记录；`~/.dsh/rules-commands/directories.json` 或手动登记目录的接口不属于本版本。若您此前在开发过程中试用过手动登记目录的中间构建，其旧记录不会自动迁移到 `workspaces/<路径哈希>/`，需要按新路径结构手工迁移，或在新标签下重新录入。
 - 若某工作区目录已被移动或删除，面板会标记其不可用，向该工作区保存规则会被拒绝且不会凭空重建目录；请恢复该目录，或在 DSH 侧栏中移除该工作区。
+- **导入也严格按作用域隔离**：全局扫描只读取用户主目录下的用户级来源；某个工作区的扫描只读取该工作区根目录下的项目级来源（不读取其他工作区，也不读取用户主目录）。发现的规则/命令只写入对应作用域的规则库、命令库和 `AGENTS.md`，不会跨作用域注册或复制。
 
 ## 规则（Rules）
 
 - 规则库保存在对应作用域的 `rules.json` 中；每条规则有标题、正文和启用状态。
 - 启用的规则会写入对应 `AGENTS.md` 中一个有明确起止标记的 **托管区块**（标记为 `<!-- dsh-rules-commands:begin -->` 与 `<!-- dsh-rules-commands:end -->`）；禁用或删除规则会同步更新该区块。禁用只移出 `AGENTS.md`，内容仍保留在规则库；删除则从规则库与 `AGENTS.md` 一起移除。
 - 全局规则写入 `~/.dsh/AGENTS.md`；工作区规则写入 `<该工作区>/AGENTS.md`。两个作用域以及不同工作区各有独立的规则库、备份和文件预览，对其中一个操作不会改动另一个。
-- **`AGENTS.md` 中托管区块之外的内容逐字保留**：已有的手写规则不会被重写或移动。文件不存在时首次保存会自动创建；文件存在但还没有托管区块时，区块追加在末尾。创建规则库对象并不写盘，只有实际保存规则时才会创建数据文件或写入该工作区的 `AGENTS.md`。
+- **`AGENTS.md` 中托管区块之外的内容逐字保留**：已有的手写规则不会被重写或移动。文件不存在时首次保存会自动创建；文件存在但还没有托管区块时，区块追加在末尾。创建规则库对象本身并不写盘；只有实际保存规则，或自动导入首次发现可导入的无条件规则时，才会创建数据文件并写入 `AGENTS.md`。自动导入的规则以整批一次提交：整批只写一次 `AGENTS.md`、只产生一份写入前备份，避免大量导入把导入前的原始备份挤出保留窗口。
 - 如果目标 `AGENTS.md` 中的托管标记不完整或出现多组，面板会拒绝写入并显示错误，不会猜测或覆盖可疑文件。手工修复标记后即可继续。
 - 每次写入 `AGENTS.md` 前，原文件会自动备份，只保留最近 20 份：
   - 全局规则备份在 `~/.dsh/rules-commands/backups/AGENTS.md-<时间戳>-<随机>.bak`；
@@ -79,7 +81,7 @@
 
 - 启用后通过 `ctx.commands.register()` 注册为全局斜杠命令；禁用或删除时注销，保留内容可重新启用。
 - 若命令名已被 DSH 内置命令、其他插件或另一条全局自定义命令占用：保存/启用会被拒绝并显示冲突原因；注册时才发现失败的情况会回滚数据，不会留下未生效的幽灵条目。
-- 页面底部的「其他已注册命令」只读列出 DSH 与其他插件在全局层提供的命令，便于避免重名；这一列表只在「全局」作用域下显示。
+- 页面底部的「其他已注册命令」只读列出 DSH 与其他插件在全局层提供的命令，便于避免重名；这一列表只在「全局」作用域下显示。这些运行时注册的命令只暴露名称与说明，**读不到模板，因此不会被自动导入或接管**，仍由 DSH 与其他插件各自提供。
 
 ### 工作区命令
 
@@ -92,29 +94,110 @@
 - 在 DSH 中移除某个工作区后，下一次状态同步会把其命令从活动会话的作用域层注销；若之后重新登记同一路径的工作区，保存过的启用命令会随同步自动恢复注册。
 - 工作区标签下的“其他已注册命令”列表不显示；该列表是全局层的只读参考，不用于工作区作用域。
 
+## 自动扫描与导入（其他工具的规则与命令）
+
+0.3.0 新增：其他 AI 编码工具或你手写的规则/命令文件会被自动发现，并导入到本插件对应的全局或工作区作用域。导入后它们就是本插件自己的规则/命令条目，可在面板中编辑、启用/禁用或删除。
+
+### 它如何工作
+
+- **触发时机**：宿主启动（插件 `apply`）时扫描一次全局作用域和所有当前已登记工作区；打开面板（首次请求 `/state?scan=1`）、点击右上角「刷新」、或点击「立即扫描外部来源」（`POST /imports/scan`）时再次扫描。每约 3 秒的静默轮询使用不带 `scan=1` 的 `/state`，只刷新已保存状态，**不做磁盘扫描，也不会自动改写 `AGENTS.md`**。因此其他工具后来新增的文件需要刷新面板、手动扫描或重启插件才会被导入。
+- **只读复制，不改源文件、不执行内容**：扫描只读取文本文件，绝不修改、移动或删除源文件，也不执行其中的任何命令或脚本。只有本插件自己的 `rules.json`、`commands.json`、`imports.json` 与对应作用域的 `AGENTS.md`（由托管区块写入）会被修改。
+- **每个来源只自动导入一次**：首次成功导入后，在该作用域的 `imports.json` 记下来源键（种类 + 工具 + 相对路径）。之后源文件内容即使变化，导入的条目仍是当初复制下来的文本，不会自动跟随上游更新；如果删除本插件里的导入条目，记录仍保留为「已忽略」，以后扫描不会让它重新出现。确实需要在删除后再次导入同一来源时，可手工从该作用域的 `imports.json` 删除对应记录再扫描（修改前建议先备份该文件）。
+- **不重复导入 DSH 原生规则**：DSH 的原生指令加载器（`dsh-agent-instructions`）已经读取项目中的 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md`，以及全局的 `~/.dsh/AGENTS.md`（或 `$DSH_HOME/AGENTS.md`）与 `~/.agents/AGENTS.md`（或 `$DSH_AGENTS_HOME/AGENTS.md`）。这些文件存在时只在「外部规则来源」中标记为「DSH 原生已加载 · 不重复导入」，不会复制进本插件的 `rules.json` 或托管区块，因此不会被注入两次。注意 `~/.claude/CLAUDE.md`、`.claude/CLAUDE.md`、`.claude/rules/` 不在 DSH 原生读取范围内，会按外部规则导入。本插件也不管理 DSH 在会话中按需发现的嵌套子目录 `AGENTS.md` / `CLAUDE.md`。
+- **失败隔离**：一个文件解析失败只记录为该作用域的扫描问题，不影响同批其他文件；一个作用域导入记录损坏或无法扫描，也不影响全局与其他工作区，以及面板的正常打开。
+
+### 支持的来源
+
+路径均相对该作用域根目录（全局 = 用户主目录 `~`；工作区 = 该工作区根目录）。`**` 表示递归子目录；遍历按文件名字典序，不跟随符号链接目录，并跳过 `.git`、`node_modules`。
+
+**全局作用域（用户主目录）**
+
+| 工具 | 规则来源（导入到全局规则） | 命令来源（导入到全局命令） |
+| --- | --- | --- |
+| Claude Code | `~/.claude/CLAUDE.md`、`~/.claude/rules/**/*.md` | `~/.claude/commands/**/*.md` |
+| Gemini CLI | `~/.gemini/GEMINI.md` | `~/.gemini/commands/**/*.toml` |
+| Codex CLI | `~/.codex/AGENTS.md` | `~/.codex/prompts/*.md`（只扫该目录顶层） |
+| OpenCode | `~/.config/opencode/AGENTS.md` | `~/.config/opencode/command/**/*.md` |
+| DSH 原生（仅标记，不导入） | `$DSH_HOME/AGENTS.md`（默认 `~/.dsh/AGENTS.md`）、`$DSH_AGENTS_HOME/AGENTS.md`（默认 `~/.agents/AGENTS.md`） | — |
+
+**工作区作用域（每个 DSH 工作区的根目录）**
+
+| 工具 | 规则来源 | 命令来源 |
+| --- | --- | --- |
+| DSH 原生（仅标记，不导入） | `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md` | — |
+| Claude Code | `.claude/CLAUDE.md`、`.claude/rules/**/*.md` | `.claude/commands/**/*.md` |
+| Cursor | `.cursorrules`、`.cursor/rules/**/*.mdc`、`.cursor/rules/**/*.md` | `.cursor/commands/**/*.md` |
+| Windsurf | `.windsurfrules`、`.windsurf/rules/**/*.md` | `.windsurf/workflows/**/*.md` |
+| GitHub Copilot | `.github/copilot-instructions.md`、`.github/instructions/**/*.instructions.md` | `.github/prompts/**/*.prompt.md` |
+| Cline | `.clinerules`（单文件）或 `.clinerules/**/*.md`（目录中的规则；顶层 `workflows/` 子目录除外） | `.clinerules/workflows/**/*.md` |
+| Roo Code | `.roo/rules/**/*.md`、`.roo/rules-<mode>/**/*.md` | `.roo/commands/**/*.md` |
+| Continue | `.continue/rules/**/*.md` | — |
+| Kiro | `.kiro/steering/**/*.md` | — |
+| Gemini CLI | `GEMINI.md` | `.gemini/commands/**/*.toml` |
+| OpenCode | （项目规则走 DSH 原生的 `AGENTS.md`） | `.opencode/command/**/*.md` |
+
+来源表就是完整的扫描范围：不猜测其他文件，也不递归整个项目目录。其他工具以账户设置/云端保存的规则（如 Cursor 账户 User Rules）、被环境变量改到自定义位置的目录（如自定义 `CODEX_HOME` / XDG 配置目录）、技能（skills）与其他插件运行时注册的命令均不在此范围内。
+
+### 规则如何导入
+
+- **标题与正文**：去掉开头 YAML frontmatter（它只是元数据，不发给模型）；正文取剩余内容。若正文以 Markdown 一级标题 `# 标题` 开头，该标题作为规则标题并从正文去掉这一行；否则使用 frontmatter 的 `description`，再否则使用文件名（目录规则去掉 `.md`/`.mdc`/`.instructions.md`；单文件来源保留 `.cursorrules` 等原名）。标题最多 120 字符。空正文、超过 100,000 字符的正文、或包含本插件托管区块标记的内容会被跳过并记入扫描问题。
+- **无条件规则自动启用**：例如 `.cursorrules`、`.windsurfrules`、`.github/copilot-instructions.md`、`GEMINI.md`、普通的 `.claude/CLAUDE.md`、`.cursor/rules` 中 `alwaysApply: true` 或没有任何触发元数据的规则、Continue 的 `alwaysApply: true`、无条件的 `.windsurfrules`/`.windsurf/rules` 等。它们写入对应作用域 `AGENTS.md` 的托管区块，生效时机与手工保存相同（参见上文「规则什么时候生效」）。
+- **条件规则只导入为禁用，待人工确认**：本插件的规则模型只有「整个作用域始终生效」，无法表达按路径、模式、模型或按需触发。检测到条件时导入为禁用、**不写入 `AGENTS.md`**，并在卡片与外部来源中显示原因；元数据摘要（如 `globs=src/api/**`、`applyTo=**/*.test.ts`、`inclusion=manual`）保存在来源元数据中。典型判定如下：
+  - Cursor / Continue：`alwaysApply: false`，或含 `globs`、`paths`、`applyTo`，或仅含 `description`（按需触发）；`alwaysApply: true` 视为无条件。
+  - GitHub Copilot `.instructions.md`：存在 `applyTo` 且不是 `**`、`*`、`**/*` 时为条件规则。
+  - Windsurf：`trigger` 存在且不是 `always_on` / `always` / `true`。
+  - Kiro steering：`inclusion` 存在且不是 `always`。
+  - Clinerules / Claude `.claude/rules`：含 `paths` 或 `globs`。
+  - Roo Code：`.roo/rules-<mode>/` 下的模式规则一律视为条件规则；`.roo/rules/` 下无条件。
+  - 其他带 `globs`/`paths`/`applyTo`/`trigger`/`inclusion` 等触发键的规则也会保守地暂存为禁用。
+  - **由你决定是否放宽范围**：确认希望某条条件规则在当前整个作用域始终生效时，在面板里手动启用它即可。本插件不会按 `globs` 等条件过滤，也不会强制执行；元数据只用于提示，规则仍只是指令文本。
+- 规则上限 200 条/作用域。超出时其余来源暂不导入并在扫描问题中报告，且不会记为已处理；腾出空间后再次扫描即可导入。规则整批导入只写一次 `AGENTS.md`，只产生一份备份（仍遵循保留最近 20 份）。
+
+### 命令如何导入
+
+- **模板与说明**：去掉 Markdown 命令文件开头的 YAML frontmatter，或 Gemini TOML 的 `description`/`prompt` 字段，把提示词正文复制为模板。frontmatter/TOML 的 `description` 用作命令说明（去空白、超长截断到 160 字符并补省略号），否则使用模板首行的默认摘要。
+- **命名**：其他工具的命令名会规范化为本插件规则：转小写；子目录命名空间与非法字符统一用 `-` 连接（例如 `.claude/commands/frontend/component.md` → `/frontend-component`，`My Long Command.prompt.md` → `/my-long-command`；原路径保存在来源元数据 `originalName`）。数字开头会加 `cmd-` 前缀，空名回退为 `command`，最长 48 字符。若与已有命令、同批另一条导入命令、或 DSH/其他插件占用且本插件无权覆盖的全局命令同名，会按确定顺序自动加 `-2`、`-3`…后缀，**不会覆盖**已有命令。工作区命令仍可与全局命令同名，并沿用「在工作区内遮蔽全局」的既有语义。
+- **纯文本提示词命令自动启用**：保存到对应作用域的 `commands.json` 并启用；全局命令立即全局注册，工作区命令只按既有 scoped 机制对位于该工作区的会话注册。若首次注册仍然失败（例如活动工作区会话的作用域层已有同名命令，或运行时拒绝注册），该命令会**自动回滚为禁用**、保留模板并在来源中标记 `registration`，在扫描问题与卡片上显示原因；解决冲突后可在面板中手动启用。
+- **含工具专属执行语法的命令仅导入为禁用**：本插件只把模板当纯文本用户消息发送，不执行其中的工具指令。检测到以下写法时会保留原文，但暂存为禁用，待改写为纯文本提示词后再手动启用：
+  - 形如 `` !`命令` `` 的 shell 执行注入，或行首以 `!` 开头的执行行（Markdown 图片 `![...]` 除外）——对所有 Markdown 命令来源生效。
+  - Windsurf workflow 中的 `// turbo` 注解行。
+  - Gemini CLI TOML 提示词中的 `!{...}` 或 `@{...}` 注入语法。
+- **占位符与元数据**：Gemini TOML 的 `{{args}}` 会转换为本插件的 `$ARGUMENTS`；其余模板按本插件参数规则展开（`$ARGUMENTS`、`$1`…`$9`，未知占位符按普通文本保留）。工具专属但未被识别为执行注入的语法不会生效或不会预先展开：例如 Claude 的 `@path` 文件引用只会作为字面文本发送，`allowed-tools`、`model`、`agent`、`mode` 等配置随 frontmatter 被丢弃。导入的命令不等价于在原工具中运行。
+- 命令上限 200 条/作用域；超限来源暂不导入并报告，腾出空间后再次扫描可重试。空模板、超过 100,000 字符的模板、无法解析的 TOML 会跳过并记录问题，不影响其他文件。
+
+### 扫描边界与安全
+
+- 单文件最大 1 MiB；含 NUL 字节的文件视为二进制跳过；超过长度上限的规则/命令跳过。每个来源目录树最多扫描 400 个匹配文件、最多递归 8 层（Codex prompts 仅顶层）；超出时记录问题并忽略其余文件。单次报告最多保留 80 个问题。
+- 不跟随符号链接目录；跳过 `.git`、`node_modules`。固定路径仍只读取确切的候选文件。
+- 导入的规则正文在启用后会进入 DSH 的模型上下文，导入的命令模板在触发时会作为用户消息发送。请只让可信来源进入你的工作区/用户主目录；自动导入不会提升权限，但会复制文件里的指令文本。
+
 ## 数据、权限与安全
 
 | 项目 | 位置 / 说明 |
 | --- | --- |
 | 全局规则库 | `~/.dsh/rules-commands/rules.json` |
 | 全局命令库 | `~/.dsh/rules-commands/commands.json` |
+| 全局导入记录 | `~/.dsh/rules-commands/imports.json`（已处理的来源、原生规则标记与对应条目 id） |
 | 全局自动备份 | `~/.dsh/rules-commands/backups/`（最近 20 份） |
 | 全局规则生效文件 | `~/.dsh/AGENTS.md`（只维护托管区块；区块外内容保留） |
 | 工作区规则/命令/备份 | `~/.dsh/rules-commands/workspaces/<工作区路径哈希>/rules.json`、`commands.json`、`backups/` |
+| 工作区导入记录 | `~/.dsh/rules-commands/workspaces/<工作区路径哈希>/imports.json` |
 | 工作区规则生效文件 | `<DSH 工作区目录>/AGENTS.md`（只维护托管区块；区块外内容保留） |
 | 工作区列表与顺序 | **由 DSH `workspaceRegistry` 拥有并实时读取**；本插件不保存清单、不维护顺序 |
 | 通信接口 | `/dsh-rules-commands/api/*`，由 DSH `webServer` 注册为 `auth: 'required'` 的同源认证路由 |
 
 ### HTTP API
 
-- `GET /dsh-rules-commands/api/state`：先用当前工作区列表重算注册，再返回面板完整状态。顶层保留 **全局作用域** 的 `rules`、`commands`、`files`、`agentsMd`、`runtime`、`limits`（与 0.1.0 兼容）；新增 `workspaces` 数组，**数组顺序即 `workspaceRegistry.list()` 的持久化顺序**，每项包含 `id`（DSH 工作区 id）、`name`（`title` 或目录名）、`path`（规范化路径）、`exists`（目录当前是否存在）以及该工作区自己的 `rules`、`commands`、`files`、`agentsMd`、`runtime`、`limits`。`runtime.failures` 是仍处于启用状态但注册失败的工作区命令 `name → error`。开发中间构建曾出现的 `directories` 字段及 `/directories/add`、`/directories/remove` 路由不在本版本中（对应路由返回 404）。
+- `GET /dsh-rules-commands/api/state`：先用当前工作区列表重算注册，再返回面板完整状态。顶层保留 **全局作用域** 的 `rules`、`commands`、`files`、`agentsMd`、`runtime`、`limits`（与 0.1.0 兼容）；`workspaces` 数组，**数组顺序即 `workspaceRegistry.list()` 的持久化顺序**，每项包含 `id`（DSH 工作区 id）、`name`（`title` 或目录名）、`path`（规范化路径）、`exists`（目录当前是否存在）以及该工作区自己的 `rules`、`commands`、`files`、`agentsMd`、`runtime`、`limits`。`runtime.failures` 是仍处于启用状态但注册失败的工作区命令 `name → error`。开发中间构建曾出现的 `directories` 字段及 `/directories/add`、`/directories/remove` 路由不在本版本中（对应路由返回 404）。各作用域（顶层全局与每个 `workspaces[]`）还包含 `imports`：`records`（来源记录：`key`、`kind`、`tool`、`toolLabel`、`path`、`state`＝`native`/`enabled`/`disabled`/`removed`、`targetLabel`、`reviewReason`、`meta` 等）、`summary`（上次扫描摘要：`importedRules`、`importedCommands`、`review`、`native`、`issues` 等；尚未扫描时为 `null`）与 `loadProblem`（导入记录或扫描错误）。**带 `?scan=1` 时**先扫描全局与所有工作区并导入新增来源，再重算并返回；**不带该参数时**只重算并返回已保存状态，不扫描磁盘。
+- `POST /dsh-rules-commands/api/imports/scan`：手动扫描。请求体 `{ "scope": "global" | "<workspace id>" }`（省略 `scope` 等同全局）。只扫描指定作用域并一次性导入新增来源，返回 `{ ok, message, ...snapshot }`；`message` 概括新增导入规则/命令数、需人工确认数、识别到的 DSH 原生规则文件数与问题数。沿用认证、同源与 JSON 错误约定：错误的或已移除的 `scope` 返回 400，非 POST 返回 405 且 `Allow: POST`，跨源返回 403；导入记录损坏时返回 400 并在该作用域的 `imports.loadProblem` 中保留错误。
 - 规则/命令的 `save`、`toggle`、`delete` 路由接受 `scope` 字段：省略或 `"global"` 表示全局，或传 `workspaces[].id`（某个当前已登记 DSH 工作区的 id）。规则体/命令体字段与之前一致（如 `title`/`body`、`name`/`description`/`template`）。错误的、已从 DSH 移除的或不存在的 `scope` 返回 400；注册冲突返回 409。
 - 所有写请求仍然拒绝跨源 `Origin` / `cross-site`；请求体上限 512 KB，超大、畸形 JSON、错误方法均返回明确的 JSON 错误。
 
 ### 安全说明
 
 - 客户端只通过同源 `fetch` 调用上述接口；Host 仅用 Node 内置模块，不执行系统命令或子进程，不需要任何凭据、环境变量密钥或外部网络服务。
-- 本插件会对 DSH 已登记的本地工作区目录维护其 `AGENTS.md`（仅在面板保存/禁用/删除规则时写入，写入前先备份）。请只把自己信任并有权修改的目录登记为 DSH 工作区；可在 DSH 侧栏管理这些工作区。面板不会自行创建、移动或删除工作区目录。
+- 本插件会对 DSH 已登记的本地工作区目录维护其 `AGENTS.md`：在面板保存/禁用/删除规则时写入，或在自动/手动扫描首次发现无条件外部规则时以批次写入（写入前先备份）。请只把自己信任并有权修改的目录登记为 DSH 工作区；可在 DSH 侧栏管理这些工作区。面板不会自行创建、移动或删除工作区目录。
+- 自动扫描只读取来源表中列出的候选路径/目录，不跟随符号链接目录，不执行任何外部命令。单文件上限 1 MiB，每个来源目录树最多 400 个匹配文件、最多 8 层递归（Codex prompts 仅顶层），超过限制、二进制内容、格式错误或含托管标记的文件会被跳过并记入扫描问题。源文件永远不被本插件改写；被复制并启用的规则正文会进入 DSH 的指令上下文，被启用的命令模板会在触发时作为消息发送，因此请只让可信来源进入你的工作区和用户主目录。
 - 规则与命令属于本机用户数据：宿主进程能读取 `AGENTS.md`，模型会在适用对话中看到已启用的规则；命令模板只在被触发时作为用户消息进入当前会话。请不要在规则或命令模板里放密码等敏感信息。工作区的 `AGENTS.md` 可能被该项目的其他协作者看到，全局数据则只在本机。
 - 最高风险面仍是 `AGENTS.md` 的写入；已通过托管区块、写入前备份、标记异常拒绝与写失败回滚控制。仍建议不要同时用其他工具编辑同一份 `AGENTS.md`。
 
@@ -123,8 +206,10 @@
 - 仅按当前 DSH 版本实现：工作区自动发现依赖官方可选服务 `workspaceRegistry.list()` 及其持久化顺序；工作区规则依赖 `dsh-agent-instructions` 的项目指令加载行为；工作区命令依赖 `ctx.commands` 的 per-agent 作用域层、`ctx.agents` 生命周期事件与 `ctx.workingDirectory.get(session)`。接口契约按 DSH `0.3.0-rc.3` 的类型与运行期内省实现；升级 DSH 大版本前请重新验证。
 - 工作区列表、标题与顺序由 DSH 管理；本插件不提供手工添加/移除目录、修改工作区标题或拖拽排序功能，也没有自定义目录别名（同名工作区用完整路径区分）。
 - 命令作用域以会话记录的 DSH **本地工作目录**为准，与工作区注册路径按路径段包含关系匹配（Windows 大小写不敏感）；若出现嵌套或重叠的工作区配置，命令归属最具体（路径最长）的工作区。**不** 针对远程执行宿主上另一个独立工作树目录做单独匹配。
-- 规则侧遵循 DSH 的指令加载规则（包括会话中成功触及工作区内文件后可能嵌套加载项目指令）；面板只管理自己写入的托管区块，不管理该目录里原有的手写 `AGENTS.md`、`CLAUDE.md`、`.agents/AGENTS.md`、Claude Code `.claude/commands` 或技能。
-- 规则只是指令文本，不是强制执行引擎；`AGENTS.md` 只支持本插件的一组托管标记；不提供拖拽排序、导入导出或从既有 `AGENTS.md` 自动导入普通章节；不提供一键备份恢复界面。工作区被 DSH 移除后其 `AGENTS.md` 文本与插件数据会保留在磁盘上，不自动清理；开发过程中手工目录中间构建产生的数据也不会自动迁移。
+- 规则侧遵循 DSH 的指令加载规则（包括会话中成功触及工作区内文件后可能嵌套加载项目指令）；面板只管理自己写入的托管区块。DSH 原生加载的 `AGENTS.md`、`CLAUDE.md`、`AGENTS.local.md`、`CLAUDE.local.md` 以及全局 `~/.dsh/AGENTS.md`、`~/.agents/AGENTS.md` 不会被重复导入，仅在「外部来源」显示为原生已加载；本插件不管理 DSH 原生已加载文件中的手写内容（只在 `AGENTS.md` 托管区块外逐字保留），也不管理嵌套子目录中的其他工具指令、技能或权限配置。
+- 规则只是指令文本，不是强制执行引擎；`AGENTS.md` 只支持本插件的一组托管标记；不提供拖拽排序或通用导入导出；自动导入只针对上文来源表，不解析既有 `AGENTS.md` 的手写章节、DSH 原生规则文件或未列出的工具/路径；不提供一键备份恢复界面。工作区被 DSH 移除后其 `AGENTS.md` 文本与插件数据会保留在磁盘上，不自动清理；开发过程中手工目录中间构建产生的数据也不会自动迁移。
+- **自动导入是一次性复制，不是双向同步或接管**：每个来源首次成功导入后不再自动读取；源文件后续的修改/删除不会更新或删除导入条目，源文件也不会被写入。删除导入条目后其来源记录保留为已忽略，不会自动复活。DSH 内置与其他插件在运行时注册的命令只提供名称/说明描述符，本插件读不到模板，无法也不应接管它们，它们仍由各自提供者注册和提供；只有导入到本插件 `commands.json` 并启用的文件命令才由本插件注册。
+- **其他工具格式的解析是尽力而为**：只读取固定默认路径（不读取工具账户/云端规则、自定义配置路径、环境变量改写后的非 DSH 配置目录、技能文件等）；只解析 YAML frontmatter 的简单标量/块/列表元数据与 Markdown 正文、Gemini 命令的简单 TOML `description`/`prompt` 字符串；不会解析或执行 `allowed-tools`、`model`、`agent` 等配置，也不会展开 `@path` 文件引用等工具专属语法。含 shell/文件注入语法的命令与条件规则暂存为禁用，由你人工确认；无条件规则会直接写入 `AGENTS.md` 并在整个作用域生效，手工启用条件规则即表示接受该规则在整个作用域恒先生效（不再受原工具 `globs`/模式条件约束）。
 - 模板参数只按空白分词，不支持引号分组；不处理 `$$` 转义；只支持 `$1…$9`，不支持 `$10` 及以上的位置参数。命令改名后会注销旧名字并注册新名字；旧名字不能保留为别名。
 - 删除命令不产生备份且不可撤销；删除规则前的 `AGENTS.md` 会进入所在作用域的备份目录。
 
@@ -133,10 +218,10 @@
 本目录本身就是一个 DSH bundle（`package.json` 的 `dsh.bundle.patch` + `dsh.client`）。
 
 - **本地安装**：在 DSH 的插件管理里选择从本地插件目录添加本目录；或在可用的 DSH CLI 环境中执行 `dsh plugin --profile desktop add <本目录的绝对路径>`。
-- **从 npm 安装**：`dsh plugin --profile <profile> add dsh-rules-commands@0.2.0`。npm 上刚发布的版本可能因 pnpm 的选择策略在 24 小时内不会被无版本号安装命中，建议显式写版本号。
+- **从 npm 安装**：`dsh plugin --profile <profile> add dsh-rules-commands@0.3.0`。npm 上刚发布的版本可能因 pnpm 的选择策略在 24 小时内不会被无版本号安装命中，建议显式写版本号。
 - 安装后按宿主提示启用或重启；入口出现在左侧栏全局面板的「规则与命令」。若浏览器页面未自动加载，完全退出 DSH 后重新打开。
 - **升级后**：若界面仍显示旧文案，完全退出 DSH（包括托盘）再启动，或按宿主插件管理页的提示重载插件。
-- **卸载**：在插件页禁用或移除 `dsh-rules-commands`，或执行 `dsh plugin --profile desktop remove dsh-rules-commands`。卸载不会删除 `~/.dsh/AGENTS.md`、任何工作区的 `AGENTS.md`、规则/命令数据或备份；需要时请手工清理全局 `AGENTS.md` 的托管区块、各工作区 `AGENTS.md` 的本插件托管区块与 `~/.dsh/rules-commands/` 数据。
+- **卸载**：在插件页禁用或移除 `dsh-rules-commands`，或执行 `dsh plugin --profile desktop remove dsh-rules-commands`。卸载不会删除 `~/.dsh/AGENTS.md`、任何工作区的 `AGENTS.md`、规则/命令数据、导入记录或备份；需要时请手工清理全局 `AGENTS.md` 的托管区块、各工作区 `AGENTS.md` 的本插件托管区块与 `~/.dsh/rules-commands/` 数据（包括 `imports.json`）。源文件不会被卸载过程改动。
 
 ## 开发与测试
 
@@ -149,15 +234,19 @@ npm test
 node test/core.test.mjs
 node test/host.test.mjs
 node test/host-scope.test.mjs
+node test/importer.test.mjs
+node test/importer-host.test.mjs
 node test/client.test.mjs
 ```
 
-当前共 56 项测试：
+当前共 71 项测试：
 
 - `test/core.test.mjs`（24）：全局规则托管区块、备份与修剪、模板展开等纯逻辑；以及按工作区路径哈希的稳定存储、工作区规则/命令隔离写 `<工作区>/AGENTS.md`、缺失目录或坏标记拒绝写入、cwd 包含匹配与重叠时最具体优先。
 - `test/host.test.mjs`（8）：全局命令注册/注销、`agent.followup()` 投递、HTTP API、冲突与回滚、跨源/畸形/超大请求保护。
 - `test/host-scope.test.mjs`（4）：用模拟 DSH `workspaceRegistry` 与 per-agent 命令作用域层验证工作区严格按注册表顺序返回且随增删/重命名/重排实时变化、不提供手工目录路由；规则按工作区隔离保留；工作区命令只注册到匹配 agent、可同名覆盖全局、不同工作区同名互不干扰；随 cwd 切换、工作区注册表变化、晚到 agent、销毁与卸载实时重算；scoped 注册失败回滚。
-- `test/client.test.mjs`（20）：在 `node:vm` 中用轻量 React 替身验证模块加载、槽位注册、语言切换、加载/空/列表/编辑/错误视图、双层标签页与计数、标签严格跟随状态中的工作区顺序、无任何添加/移除目录控件、工作区专属文案与缺失提示、同名回退、静默同步接线，以及仅使用公开主题令牌的约束。
+- `test/importer.test.mjs`（8）：不依赖 DSH 运行时的导入纯逻辑与临时目录真实文件：frontmatter/TOML 解析、命令名规范化与冲突后缀；全局（Claude Code、Codex CLI、Gemini CLI、OpenCode）与工作区（Claude Code、Cursor、Windsurf、GitHub Copilot、Cline、Roo Code、Continue、Kiro、Gemini CLI、OpenCode）来源；DSH 原生规则只标记不重复导入；无条件规则启用、条件规则暂存禁用；Markdown/TOML 命令、注入语法暂存禁用；一次性导入幂等、源文件不回写、删除不复活；保留外部命令名；非法/二进制/超限/含托管标记文件跳过；容量上限与释放后重试；损坏记录报错与注册回滚辅助函数。
+- `test/importer-host.test.mjs`（4）：用模拟 DSH 运行时验证启动自动导入与 scoped 注册隔离（工作区命令不泄漏到全局层或其他工作区，工作区可遮蔽同名全局命令）、全局/工作区注册失败自动回滚为禁用并标记 `registration`、`/state?scan=1` 与 `/imports/scan` 的手动/限定作用域扫描、静默 `/state` 不扫描、跨源/错误方法/错误 scope 防护、重复扫描幂等、删除不复活，以及单个作用域导入记录损坏不影响面板与其他作用域。
+- `test/client.test.mjs`（23）：在 `node:vm` 中用轻量 React 替身验证模块加载、槽位注册、语言切换、加载/空/列表/编辑/错误视图、双层标签页与计数、标签严格跟随状态中的工作区顺序、无任何添加/移除目录控件、工作区专属文案与缺失提示、同名回退、静默同步接线、导入卡片来源标识与条件/语法复核说明、外部来源列表按规则/命令筛选与各状态图标/文案、中英文案与扫描接线，以及仅使用公开主题令牌的约束。
 
 > 测试文件不依赖 DSH 运行时；Host 集成测试使用的是对 `ctx.commands`、`ctx.agents`、`ctx.workingDirectory`、`ctx.get('workspaceRegistry')`、`ctx.webServer` 与事件的模拟替身。真实 DSH 中命令按 agent 作用域屏蔽全局命令的行为来自 `dsh-commands` 的 `ScopedLayers` 实现；升级 DSH 后建议用两个不同工作区的会话各做一次实际冒烟测试。
 
@@ -169,12 +258,13 @@ dsh-rules-commands/
 ├── cordis.patch.yml      插入 rules-commands 行
 ├── index.js              Host 入口：工作区自动发现、全局/工作区作用域命令注册、HTTP API
 ├── lib/core.js           纯逻辑：工作区存储、托管区块、备份、模板展开
+├── lib/importer.js       外部来源扫描/解析与一次性导入、导入记录（仅 Node 内置模块）
 ├── lib/client.js         客户端：侧栏入口 +「规则与命令」页面（菜单标签 + 自动工作区标签）
 ├── locale/zh.json        插件页显示标题/说明（中文）
 ├── locale/en.json        插件页显示标题/说明（英文）
 ├── icon.svg              原创图标
 ├── LICENSE               MIT
-└── test/                 四套 node:test 测试
+└── test/                 六套 node:test 测试
 ```
 
 ## 许可

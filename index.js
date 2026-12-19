@@ -25,11 +25,17 @@
  *
  * Standalone plugin: it registers its own sidebar entry and main page through
  * DSH's official slots and depends only on DSH services.
+ *
+ * It can also discover hand-written rules and commands kept by other AI coding
+ * tools (see lib/importer.js). Newly discovered sources are imported once per
+ * scope into this plugin's own stores; DSH-native instruction files are marked
+ * as already loaded and never copied again.
  */
 import { randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import * as core from './lib/core.js';
+import * as importer from './lib/importer.js';
 
 export const name = 'rules-commands';
 export const inject = ['commands', 'webServer', 'agents', 'workingDirectory'];
@@ -47,6 +53,7 @@ const POST_ROUTES = new Set([
   '/commands/save',
   '/commands/toggle',
   '/commands/delete',
+  '/imports/scan',
 ]);
 
 class HttpError extends Error {
@@ -135,6 +142,23 @@ function resolveHome(config) {
   return join(homedir(), '.dsh');
 }
 
+/** Home directory scanned for user-level external rules and commands (configurable for tests). */
+function resolveUserHome(config) {
+  if (config && typeof config === 'object' && typeof config.userHome === 'string' && config.userHome.trim() !== '') {
+    return resolve(config.userHome);
+  }
+  return homedir();
+}
+
+/** Shared agents home whose AGENTS.md DSH loads natively alongside $DSH_HOME/AGENTS.md. */
+function resolveAgentsHome(config, userHome) {
+  if (config && typeof config === 'object' && typeof config.agentsHome === 'string' && config.agentsHome.trim() !== '') {
+    return resolve(config.agentsHome);
+  }
+  if (typeof process.env.DSH_AGENTS_HOME === 'string' && process.env.DSH_AGENTS_HOME.trim() !== '') return process.env.DSH_AGENTS_HOME;
+  return join(userHome, '.agents');
+}
+
 function signatureOf(command) {
   return JSON.stringify([command.name, command.description, command.template]);
 }
@@ -153,6 +177,12 @@ export function apply(ctx, config = {}) {
     ctx.logger?.warn?.('[dsh-rules-commands] cannot resolve DSH home: %s', errorText(error));
     throw error;
   }
+  const userHome = resolveUserHome(config);
+  const agentsHome = resolveAgentsHome(config, userHome);
+  /** scopeId → summary of the latest import scan (per-scope counts and issues). */
+  const importSummaries = new Map();
+  /** scopeId → message when the latest automatic import scan failed for that scope. */
+  const importErrors = new Map();
 
   /** Global registrations: name → { dispose, signature }. */
   const registered = new Map();
@@ -228,6 +258,25 @@ export function apply(ctx, config = {}) {
       workspaces.push({ id, path: canonical, name: title || core.directoryLabel(canonical) });
     }
     return workspaces;
+  };
+
+  /** Import records + latest scan summary for one scope, safe to attach to a snapshot. */
+  const importsViewFor = (targetStore, scopeId, rules, commands) => {
+    let records = [];
+    let loadProblem = '';
+    try {
+      records = importer.describeImportRecords(importer.readImportRecords(targetStore), rules, commands);
+    } catch (error) {
+      loadProblem = errorText(error);
+    }
+    const scanProblem = importErrors.get(scopeId) || '';
+    if (scanProblem !== '') loadProblem = loadProblem === '' ? scanProblem : `${scanProblem}\n${loadProblem}`;
+    const summary = importSummaries.get(scopeId) || null;
+    return {
+      records,
+      summary: summary === null ? null : { ...summary, issues: summary.issues.map((issue) => ({ ...issue })) },
+      loadProblem,
+    };
   };
 
   const handlerFor = (command, workspace = null) => (invocation) => {
@@ -483,6 +532,121 @@ export function apply(ctx, config = {}) {
     return out;
   };
 
+  /** Names owned by DSH or other plugins in the global layer, excluding commands stored by this plugin. */
+  const reservedGlobalCommandNames = (targetStore) => {
+    let own = new Set();
+    try { own = new Set(core.readCommands(targetStore).map((command) => command.name)); } catch { /* reported by the importer */ }
+    const reserved = new Set();
+    try {
+      const list = ctx.commands.list(undefined);
+      if (Array.isArray(list)) {
+        for (const descriptor of list) {
+          if (descriptor && typeof descriptor.name === 'string' && descriptor.name !== '' && !own.has(descriptor.name)) {
+            reserved.add(descriptor.name);
+          }
+        }
+      }
+    } catch { /* no list access: register()-time failure handling still protects the store */ }
+    return reserved;
+  };
+
+  /**
+   * Import newly discovered external sources into one scope and reconcile the
+   * live registrations. An imported command that fails its first registration
+   * is rolled back to disabled and marked with review reason "registration".
+   */
+  const importIntoScope = (target, reason) => {
+    const reserved = target.workspace === null ? reservedGlobalCommandNames(target.store) : undefined;
+    const result = importer.importExternalSources(target.store, {
+      userHome,
+      dshHome: store.home,
+      agentsHome,
+      ...(target.workspace === null ? {} : { workspacePath: target.workspace.path }),
+      ...(reserved === undefined ? {} : { reservedCommandNames: reserved }),
+    });
+    if (result.changed) refreshAll();
+    let summary = result.summary;
+    const failed = [];
+    try {
+      const commands = core.readCommands(target.store);
+      for (const record of result.records) {
+        if (record.kind !== 'command' || record.status !== 'imported') continue;
+        const command = commands.find((item) => item.id === record.targetId);
+        if (command === undefined || !command.enabled) continue;
+        let failure = '';
+        if (target.workspace === null) {
+          if (failures.has(command.name) || !registered.has(command.name)) {
+            failure = failures.get(command.name) || '命令未能注册';
+          }
+        } else {
+          const workspaceFailures = failuresForWorkspace(target.workspace.id);
+          if (Object.prototype.hasOwnProperty.call(workspaceFailures, command.name)) {
+            failure = workspaceFailures[command.name] || '命令未能注册';
+          }
+        }
+        if (failure !== '') {
+          importer.markImportedCommandForReview(target.store, command.id, 'registration');
+          failed.push({ name: command.name, reason: failure });
+        }
+      }
+    } catch (error) {
+      ctx.logger?.warn?.('[dsh-rules-commands] could not verify imported command registration: %s', errorText(error));
+    }
+    if (failed.length > 0) {
+      refreshAll();
+      summary = {
+        ...summary,
+        review: summary.review + failed.length,
+        issues: [
+          ...summary.issues,
+          ...failed.map((item) => ({
+            kind: 'command',
+            path: `/${item.name}`,
+            message: `导入的命令 /${item.name} 注册失败，已自动禁用并标为需人工确认：${item.reason}`,
+          })),
+        ],
+      };
+    }
+    importSummaries.set(target.scopeId, summary);
+    importErrors.delete(target.scopeId);
+    return summary;
+  };
+
+  /**
+   * Scan the global scope and every currently registered workspace. Failures in
+   * one scope are recorded for that scope only and never break the panel or the
+   * other scopes.
+   */
+  const runAutoImport = (reason = 'auto') => {
+    const targets = [{ store, workspace: null, scopeId: SCOPE_GLOBAL }];
+    for (const workspace of readWorkspaces()) {
+      try {
+        targets.push({ store: core.createWorkspaceStore(store, workspace), workspace, scopeId: workspace.id });
+      } catch (error) {
+        ctx.logger?.warn?.('[dsh-rules-commands] cannot prepare import scope for %s: %s', workspace.id, errorText(error));
+      }
+    }
+    for (const target of targets) {
+      try {
+        importIntoScope(target, reason);
+      } catch (error) {
+        const message = errorText(error);
+        importErrors.set(target.scopeId, message);
+        ctx.logger?.warn?.('[dsh-rules-commands] import scan failed for %s: %s', target.scopeId, message);
+      }
+    }
+  };
+
+  /** Human-readable summary returned by the manual scan route. */
+  const importMessage = (summary, workspace) => {
+    const where = workspace ? `工作区「${workspace.name}」` : '全局作用域';
+    const parts = [`${where}扫描完成：新增导入规则 ${summary.importedRules} 条、命令 ${summary.importedCommands} 条`];
+    if (summary.review > 0) parts.push(`其中 ${summary.review} 条需人工确认（已暂存为禁用）`);
+    if (summary.native > 0) parts.push(`识别到 ${summary.native} 个 DSH 原生已加载的规则文件（不重复导入）`);
+    if (summary.issues.length > 0) parts.push(`${summary.issues.length} 个问题详见外部来源列表`);
+    return `${parts.join('；')}。`;
+  };
+
   const workspaceState = (workspace) => {
     const workspaceStore = core.createWorkspaceStore(store, workspace);
     const base = core.snapshot(workspaceStore);
@@ -508,6 +672,7 @@ export function apply(ctx, config = {}) {
       path: workspace.path,
       exists: core.directoryExists(workspace.path),
       commands,
+      imports: importsViewFor(workspaceStore, workspace.id, base.rules, commands),
       runtime: {
         registered: commands.filter((command) => command.enabled && command.registered).map((command) => command.name),
         failures: workspaceFailures,
@@ -546,19 +711,21 @@ export function apply(ctx, config = {}) {
     const workspaces = readWorkspaces().map(workspaceState);
     const base = core.snapshot(store);
     const own = new Set(base.commands.map((command) => command.name));
+    const commands = base.commands.map((command) => ({
+      ...command,
+      registered: registered.has(command.name),
+      registrationError: failures.get(command.name) || '',
+    }));
     return {
       ...base,
-      commands: base.commands.map((command) => ({
-        ...command,
-        registered: registered.has(command.name),
-        registrationError: failures.get(command.name) || '',
-      })),
+      commands,
       runtime: {
         registered: [...registered.keys()].sort(),
         failures: Object.fromEntries(failures),
         otherCommands: listOtherCommands(own),
         loadProblem,
       },
+      imports: importsViewFor(store, SCOPE_GLOBAL, base.rules, commands),
       workspaces,
     };
   };
@@ -615,6 +782,9 @@ export function apply(ctx, config = {}) {
         // Sync first: opening/refreshing the panel must pick up workspace
         // additions, removals, renames and reordering from DSH immediately,
         // and apply/withdraw workspace commands for live agents accordingly.
+        // With `scan=1` (panel open, manual refresh) newly found external rules
+        // and commands are imported first; the quiet periodic poll omits it.
+        if (parsed.searchParams.get('scan') === '1') runAutoImport('panel');
         refreshAll();
         sendJson(res, 200, { ok: true, ...snapshot() });
         return;
@@ -781,6 +951,18 @@ export function apply(ctx, config = {}) {
         sendJson(res, 200, { ok: true, message, ...snapshot() });
         return;
       }
+      if (route === '/imports/scan') {
+        const target = scopeTarget(body.scope);
+        let summary;
+        try {
+          summary = importIntoScope(target, 'manual');
+        } catch (error) {
+          importErrors.set(target.scopeId, errorText(error));
+          throw error;
+        }
+        sendJson(res, 200, { ok: true, message: importMessage(summary, target.workspace), ...snapshot() });
+        return;
+      }
       sendJson(res, 404, { ok: false, error: '接口不存在。' });
     } catch (error) {
       if (error instanceof core.UserError) {
@@ -824,6 +1006,9 @@ export function apply(ctx, config = {}) {
       }
     }
     for (const agent of [...agentStates.keys()]) reconcileAgent(agent);
+    // Automatic discovery at startup: import new external rules/commands once
+    // per scope, then reconcile registrations again when anything changed.
+    runAutoImport('startup');
     return () => {
       while (offs.length > 0) {
         try { offs.pop()(); } catch { /* listener owner may be gone */ }

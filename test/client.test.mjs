@@ -246,7 +246,8 @@ test('commands view renders registered, disabled and failed states, template pre
   assert.match(text, /Compact older conversation history/);
   assert.equal(byClass(tree, 'dsh-rc-snippet').length, 3);
   assert.equal(byClass(tree, 'dsh-rc-inline-error').length, 1);
-  assert.equal(findAll(tree, (node) => node.type === 'details').length, 1);
+  assert.equal(findAll(tree, (node) => node.type === 'details' && !String(node.props.className || '').includes('dsh-rc-imports')).length, 1);
+  assert.equal(byClass(tree, 'dsh-rc-imports').length, 1, 'external command sources are shown in their own collapsible block');
   assert.ok(text.includes('1/3'), 'commands count should show registered/total');
   const tabs = findAll(tree, (node) => node.type === 'button' && node.props.role === 'tab' && node.props['aria-controls'] === 'dsh-rc-tabpanel');
   assert.equal(tabs[1].props['aria-selected'], true);
@@ -759,4 +760,117 @@ test('automatic workspace UI keeps English copy, exposes no manual directory man
   assert.ok(source.includes('setInterval(sync, 3000)'), 'open panel quietly re-reads state so workspace changes/reordering appear automatically');
   assert.ok(source.includes("win.addEventListener('focus', sync)"), 'returning focus to the window refreshes workspace tabs');
   assert.ok(source.includes('stateVersionRef'), 'stale background responses are ignored');
+});
+
+const externalRule = {
+  id: 'r-ext', title: 'API 规则', body: '仅适用于 API 路径。', enabled: false, createdAt: '', updatedAt: '',
+  source: { tool: 'cursor', label: 'Cursor', path: '.cursor/rules/api.mdc', reviewReason: 'conditional', meta: 'globs=src/api/**' },
+};
+const externalCommand = {
+  id: 'c-ext', name: 'review', description: 'Review code', template: 'Review this: $ARGUMENTS',
+  enabled: true, registered: true, registrationError: '',
+  source: { tool: 'claude', label: 'Claude Code', path: '.claude/commands/review.md' },
+};
+const externalImports = {
+  records: [
+    { key: 'rule|dsh|AGENTS.md', kind: 'rule', tool: 'dsh', toolLabel: 'DeepSeek Harness', path: 'AGENTS.md', state: 'native', targetLabel: '', reviewReason: '', importedAt: '' },
+    { key: 'rule|cursor|.cursor/rules/api.mdc', kind: 'rule', tool: 'cursor', toolLabel: 'Cursor', path: '.cursor/rules/api.mdc', state: 'disabled', targetLabel: 'API 规则', reviewReason: 'conditional', importedAt: '' },
+    { key: 'command|claude|.claude/commands/review.md', kind: 'command', tool: 'claude', toolLabel: 'Claude Code', path: '.claude/commands/review.md', state: 'enabled', targetLabel: '/review', reviewReason: '', importedAt: '' },
+    { key: 'command|claude|.claude/commands/deploy.md', kind: 'command', tool: 'claude', toolLabel: 'Claude Code', path: '.claude/commands/deploy.md', state: 'disabled', targetLabel: '/deploy', reviewReason: 'syntax', importedAt: '' },
+    { key: 'command|claude|.claude/commands/old.md', kind: 'command', tool: 'claude', toolLabel: 'Claude Code', path: '.claude/commands/old.md', state: 'removed', targetLabel: '', reviewReason: '', importedAt: '' },
+  ],
+  summary: {
+    at: '2026-12-19T12:00:00.000Z', scope: 'global', scanned: 5, skipped: 0, importedRules: 1, importedCommands: 2,
+    review: 1, native: 1, issues: [{ kind: 'rule', path: '.cursor/rules/bad.mdc', message: '解析失败：示例错误。' }],
+  },
+  loadProblem: '',
+};
+const externalState = {
+  ...fakeState,
+  rules: [...fakeState.rules, externalRule],
+  commands: [...fakeState.commands, externalCommand],
+  imports: externalImports,
+};
+
+test('rules view tags imported rules with their origin and explains conditional review; external rule sources list only rule records', () => {
+  const { tree } = renderPage({ extra: { 1: externalState, 2: false } });
+  const text = textOf(tree);
+  assert.match(text, /导入自 Cursor · \.cursor\/rules\/api\.mdc/u);
+  assert.match(text, /条件规则：原工具仅在特定路径、模式或场景下应用/u);
+  assert.match(text, /外部规则来源（2）/u, 'one native rule file plus one imported conditional rule');
+  assert.match(text, /DSH 原生已加载 · 不重复导入/u);
+  assert.match(text, /已导入 · 待人工确认/u);
+  assert.match(text, /对应条目：API 规则/u);
+  assert.match(text, /上次扫描：新增导入规则 1 条、命令 2 条；需人工确认 1 条；DSH 原生规则文件 1 个；问题 1 个。/u);
+  assert.match(text, /解析失败：示例错误。/u);
+  assert.ok(!text.includes('.claude/commands/review.md'), 'command source records are filtered out of the rules section');
+  assert.ok(!text.includes('已导入并启用'), 'commands records do not leak into the rules source list');
+  const section = byClass(tree, 'dsh-rc-imports')[0];
+  assert.ok(section, 'external rule sources live in a collapsible section');
+  assert.equal(section.type, 'details');
+  assert.equal(textOf(findAll(section, (node) => node.type === 'summary')[0]).trim(), '外部规则来源（2）');
+  const rows = byClass(section, 'dsh-rc-import-row');
+  assert.equal(rows.length, 2);
+  assert.equal(textOf(rows[0]).includes('AGENTS.md'), true);
+  assert.equal(textOf(rows[1]).includes('.cursor/rules/api.mdc'), true);
+  const buttons = findAll(section, (node) => node.type === 'button');
+  assert.equal(buttons.length, 1);
+  assert.match(textOf(buttons[0]), /立即扫描外部来源/u);
+  assert.equal(typeof buttons[0].props.onClick, 'function');
+  // Top-level tabs still carry no counts after imported items increase the scope totals.
+  assert.deepEqual(menuTabButtons(tree).map((tab) => textOf(tab).trim()), ['规则', '命令']);
+  assert.equal(findAll(menuTabButtons(tree), (node) => node.props.className === 'dsh-rc-count').length, 0);
+  assert.equal(textOf(menuTabButtons(tree)[0]).includes('3'), false);
+});
+
+test('commands view tags imported commands and shows review, removed and enabled states from command records only', () => {
+  const { tree } = renderPage({ overrides: { 4: 'commands' }, extra: { 1: externalState, 2: false } });
+  const text = textOf(tree);
+  assert.match(text, /导入自 Claude Code · \.claude\/commands\/review\.md/u);
+  assert.match(text, /外部命令来源（3）/u, 'enabled, syntax-reviewed disabled and removed command records');
+  assert.match(text, /已导入并启用/u);
+  assert.match(text, /已导入 · 待人工确认/u);
+  assert.match(text, /该命令使用了原工具专属的执行或文件注入语法/u);
+  assert.match(text, /已忽略 · 导入的条目已删除/u);
+  assert.match(text, /对应条目：\/deploy/u);
+  assert.ok(!text.includes('.cursor/rules/api.mdc'), 'rule source records are filtered out of the commands section');
+  const section = byClass(tree, 'dsh-rc-imports')[0];
+  const rows = byClass(section, 'dsh-rc-import-row');
+  assert.equal(rows.length, 3);
+  assert.match(textOf(rows[0]), /Claude Code.*\.claude\/commands\/review\.md.*已导入并启用/u);
+  assert.match(textOf(rows[1]), /已导入 · 待人工确认/u);
+  assert.match(textOf(rows[1]), /该命令使用了原工具专属的执行或文件注入语法/u);
+  assert.match(textOf(rows[2]), /已忽略 · 导入的条目已删除/u);
+  // Only the command-specific syntax review note appears here; the conditional-rule note stays on the rules tab.
+  const reviewNotes = byClass(tree, 'dsh-rc-import-review');
+  assert.equal(reviewNotes.length, 1);
+  assert.match(textOf(reviewNotes[0]), /该命令使用了原工具专属的执行或文件注入语法/u);
+  assert.ok(!text.includes('条件规则：原工具仅在特定路径'), 'the rules section is not rendered on the commands tab');
+});
+
+test('external import UI is localized in English and keeps the quiet poll separate from scanning', () => {
+  const rules = renderPage({ locale: 'en-US', extra: { 1: externalState, 2: false } });
+  const rulesText = textOf(rules.tree);
+  assert.match(rulesText, /External rule sources \(2\)/u);
+  assert.match(rulesText, /Imported from Cursor · \.cursor\/rules\/api\.mdc/u);
+  assert.match(rulesText, /Imported · needs review/u);
+  assert.match(rulesText, /Conditional rule: the original tool applied it only to specific paths/u);
+  assert.match(rulesText, /Loaded natively by DSH · not imported again/u);
+  assert.match(rulesText, /Last scan: 1 rule\(s\) and 2 command\(s\) newly imported; 1 need review; 1 native DSH rule file\(s\); 1 issue\(s\)\./u);
+  assert.match(rulesText, /Item: API 规则/u);
+  assert.match(rulesText, /Scan external sources now/u);
+  const commands = renderPage({ locale: 'en-US', overrides: { 4: 'commands' }, extra: { 1: externalState, 2: false } });
+  const commandsText = textOf(commands.tree);
+  assert.match(commandsText, /External command sources \(3\)/u);
+  assert.match(commandsText, /Imported from Claude Code · \.claude\/commands\/review\.md/u);
+  assert.match(commandsText, /Imported and enabled/u);
+  assert.match(commandsText, /Imported · needs review/u);
+  assert.match(commandsText, /This command uses tool-specific execution or file-injection syntax/u);
+  assert.match(commandsText, /Ignored · imported item was deleted/u);
+  assert.match(commandsText, /Item: \/deploy/u);
+
+  assert.ok(source.includes("requestJson('GET', '/state?scan=1')"), 'opening or refreshing the panel triggers a scan');
+  assert.ok(source.includes("requestJson('POST', '/imports/scan', { scope: activeScopeId })"), 'the manual scan button is scoped and authenticated through the same API');
+  assert.ok(source.includes("requestJson('GET', '/state')"), 'the quiet periodic poll keeps using the read-only state route');
+  assert.match(source, /setInterval\(sync, 3000\)/u);
 });

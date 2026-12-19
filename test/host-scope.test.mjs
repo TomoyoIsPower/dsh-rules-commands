@@ -165,7 +165,7 @@ function setup(t) {
     }
   };
   t.after(() => { dispose(); rmSync(home, { recursive: true, force: true }); });
-  apply(ctx, { dshHome: home });
+  apply(ctx, { dshHome: home, userHome: join(home, 'user-home') });
   const route = routes[0];
   const call = async (method, path, payload, headers = {}) => {
     const text = payload === undefined ? '' : (typeof payload === 'string' ? payload : JSON.stringify(payload));
